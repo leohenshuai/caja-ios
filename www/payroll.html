@@ -1011,6 +1011,10 @@
         .setting-row button { white-space: nowrap; }
 
         /* ===== 对账单样式 ===== */
+        .report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+        .report-actions button:disabled { opacity: .45; cursor: default; }
+        .report-history { margin-bottom: 12px; }
+        .report-history select { display: block; width: 100%; margin-top: 6px; padding: 10px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
         .report {
             background: var(--surface);
             border: 1px solid var(--border);
@@ -2318,6 +2322,18 @@
 
     <!-- ==================== 标签页3: 对账单 ==================== -->
     <div id="tab-report" class="tab-content">
+        <div class="report-actions">
+            <button type="button" class="success" id="savePayrollReport" onclick="app.saveReport()">💾 保存本次</button>
+            <button type="button" id="togglePayrollHistory" aria-controls="payrollReportHistory" aria-expanded="false" onclick="app.toggleReportHistory()">历史对账单</button>
+            <button type="button" class="primary" id="exportPayrollReport" onclick="app.exportReport()">导出 CSV</button>
+        </div>
+        <div class="report-history" id="payrollReportHistory" hidden>
+            <label for="payrollHistorySelect">查看对账单</label>
+            <select id="payrollHistorySelect" onchange="app.selectReport(this.value)">
+                <option value="">本次对账单</option>
+            </select>
+            <div id="payrollHistoryStatus" class="report-time" aria-live="polite"></div>
+        </div>
         <div class="report" id="reportContent"></div>
     </div>
 </div>
@@ -2326,7 +2342,7 @@
 <div class="bottom-bar tall">
     <button onclick="app.resetAll()" class="danger bb-col bb-narrow bb-left"><span>🗑️</span><span>重置</span></button>
     <button onclick="app.saveToStorage()" class="success bb-wide"><span>💾</span><span>保存</span></button>
-    <button onclick="app.generateReport(); app.switchTab('report');" class="primary bb-cyan">📋 对账单</button>
+    <button onclick="app.switchTab('report')" class="primary bb-cyan">📋 对账单</button>
 </div>
 
 <!-- ===== 确认弹窗 ===== -->
@@ -2948,8 +2964,28 @@ function migrateData(data) {
 const DB_NAME = 'SalaryDB';
 const DB_VERSION = 2;
 const STORE_NAME = 'data';
+const REPORT_KEY_PREFIX = 'payrollReport:';
 
 class DBHelper {
+    static appendReport(db, key, value) {
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).add({ key, value });
+            tx.oncomplete = () => resolve();
+            tx.onabort = () => reject(tx.error || new Error('Report transaction aborted'));
+        });
+    }
+
+    static async listReports(db) {
+        return new Promise((resolve, reject) => {
+            const range = IDBKeyRange.bound(REPORT_KEY_PREFIX, 'payrollReport;', false, true);
+            const tx = db.transaction(STORE_NAME, 'readonly');
+            const req = tx.objectStore(STORE_NAME).getAll(range);
+            req.onsuccess = () => resolve(req.result.reverse());
+            req.onerror = () => reject(req.error);
+        });
+    }
+
     static async init() {
         return new Promise((resolve, reject) => {
             try {
@@ -3032,7 +3068,7 @@ class SalaryApp {
 
         this._expandedRows = new Set();
 
-        this.initAsync();
+        this._payrollReady = this.initAsync();
     }
 
     getStaffNames() {
@@ -3056,6 +3092,7 @@ class SalaryApp {
         }
         this.renderStaffCards();
         this.renderStaffList();
+        this._reportReady = true;
         this.updateTotal();
         this.updateHolidayButtons();
         this.initPicker();
@@ -4217,6 +4254,9 @@ class SalaryApp {
         } else {
             if (note) note.remove();
         }
+        if (!this._reportKey && document.getElementById('tab-report').classList.contains('active')) {
+            this.generateReport();
+        }
     }
 
     renderStaffList() {
@@ -4814,9 +4854,140 @@ class SalaryApp {
     }
 
     generateReport() {
-        const names = this.getStaffNames();
-        let totalAll = 0;
-        const now = new Date().toLocaleString('zh-CN');
+        const rows = this.getStaffNames().map(name => {
+            const record = this.data.staff[name];
+            const rate = record.weeklyRate ?? record.rateMax ?? 0;
+            const hours = record.hours || 0;
+            const penalty = record.penalty || 0;
+            const extracted = this.data.extractedWage?.[name] || 0;
+            return {
+                name, rate, hours, penalty, extracted,
+                cycle: this.data.payrollCycles?.[name] || 1,
+                stored: this.data.storedWage?.[name] || 0,
+                excluded: this.excludedStaff.has(name),
+                finalTotal: formatWage(rate * hours - penalty + extracted)
+            };
+        });
+        this._report = {
+            version: 1, createdAt: new Date().toISOString(), rows,
+            total: rows.reduce((sum, row) => sum + (row.excluded ? 0 : row.finalTotal), 0)
+        };
+        this._reportKey = '';
+        document.getElementById('payrollHistorySelect').value = '';
+        this.renderReport(this._report);
+    }
+
+    async toggleReportHistory() {
+        const panel = document.getElementById('payrollReportHistory');
+        if (!panel.hidden && this._reportKey) this.generateReport();
+        panel.hidden = !panel.hidden;
+        document.getElementById('togglePayrollHistory').setAttribute('aria-expanded', String(!panel.hidden));
+        if (!panel.hidden) await this.loadReportHistory();
+    }
+
+    async loadReportHistory() {
+        const status = document.getElementById('payrollHistoryStatus');
+        const select = document.getElementById('payrollHistorySelect');
+        status.textContent = '正在读取…';
+        try {
+            await this._payrollReady;
+            const entries = await DBHelper.listReports(this.db);
+            this._reportHistory = new Map(entries.map(({ key, value }) => [key, value]));
+            select.replaceChildren(new Option('本次对账单', ''));
+            entries.forEach(({ key, value }, index) => {
+                const when = new Date(value.savedAt).toLocaleString('zh-CN');
+                select.add(new Option(`${entries.length - index}. ${when} · ${formatNumber(value.total)} ARS`, key));
+            });
+            if (this._reportKey && !this._reportHistory.has(this._reportKey)) this.generateReport();
+            select.value = this._reportKey || '';
+            status.textContent = entries.length ? `共 ${entries.length} 张，最新在前` : '暂无历史对账单';
+        } catch (e) {
+            status.textContent = '无法读取历史对账单，请重试';
+        }
+    }
+
+    selectReport(key) {
+        const saved = this._reportHistory?.get(key);
+        if (!saved) {
+            this.generateReport();
+            return;
+        }
+        this._report = saved;
+        this._reportKey = key;
+        this.renderReport(saved);
+    }
+
+    async saveReport() {
+        if (!this._report?.rows.length || this._reportKey || this._savingReport || this._reportAlreadySaved === this._report) return;
+        const report = this._report;
+        this._savingReport = true;
+        document.getElementById('savePayrollReport').disabled = true;
+        try {
+            await this._payrollReady;
+            const savedAt = new Date().toISOString();
+            const suffix = Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(16).padStart(8, '0')).join('');
+            await DBHelper.appendReport(this.db, `${REPORT_KEY_PREFIX}${savedAt}:${suffix}`, { ...report, savedAt });
+            this._reportAlreadySaved = report;
+            this.showToast('本次对账单已存档', 'success');
+            if (!document.getElementById('payrollReportHistory').hidden) await this.loadReportHistory();
+        } catch (e) {
+            this.showToast('对账单保存失败，请重试', 'error');
+        } finally {
+            this._savingReport = false;
+            this.updateReportActions();
+        }
+    }
+
+    async exportReport() {
+        const report = this._report;
+        if (!report?.rows.length) return;
+        const cell = value => `"${String(value).replace(/"/g, '""')}"`;
+        // 姓名是用户输入，防止表格软件将其当成公式。
+        const safeName = name => /^[\s\uFEFF]*[=+\-@＝＋－＠]|^[\t\r\n]/.test(name) ? `'${name}` : name;
+        const lines = [
+            ['薪资对账单', '币种', 'ARS'],
+            ['核算时间', new Date(report.createdAt).toLocaleString('zh-CN')],
+            ...(report.savedAt ? [['存档时间', new Date(report.savedAt).toLocaleString('zh-CN')]] : []),
+            ['序号', '姓名', '本周时薪', '工时', '扣除', '已储存', '提取', '发薪周期', '实发', '结算状态'],
+            ...report.rows.map((row, i) => [i + 1, safeName(row.name), row.rate, row.hours, row.penalty,
+                row.stored, row.extracted, getPayrollCycleText(row.cycle), row.finalTotal,
+                row.excluded ? '已结算（不计入合计）' : '未结算']),
+            ['合计（不含已结算）', '', '', '', '', '', '', '', report.total, '']
+        ];
+        const text = '\uFEFF' + lines.map(line => line.map(cell).join(',')).join('\r\n') + '\r\n';
+        const stamp = (report.savedAt || report.createdAt).replace(/[:.]/g, '-');
+        const name = `薪资对账单_${stamp}.csv`;
+        try {
+            if (window.NativeBridge?.available) {
+                const result = await window.NativeBridge.call('shareFile', { name, text });
+                if (!result?.ok) throw new Error('Share failed');
+                return;
+            }
+            const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = name;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+        } catch (e) {
+            this.showToast('对账单导出失败，请重试', 'error');
+        }
+    }
+
+    updateReportActions() {
+        const save = document.getElementById('savePayrollReport');
+        const hasRows = this._reportReady && !!this._report?.rows.length;
+        const alreadySaved = !!this._reportKey || (hasRows && this._reportAlreadySaved === this._report);
+        save.disabled = !hasRows || this._savingReport || alreadySaved;
+        save.textContent = alreadySaved ? '✓ 已存档' : '💾 保存本次';
+        document.getElementById('exportPayrollReport').disabled = !hasRows;
+    }
+
+    renderReport(report) {
+        this.updateReportActions();
+        const now = new Date(report.createdAt).toLocaleString('zh-CN');
 
         const reportContent = document.getElementById('reportContent');
         reportContent.innerHTML = '';
@@ -4830,7 +5001,7 @@ class SalaryApp {
 
         const time = document.createElement('div');
         time.className = 'report-time';
-        time.textContent = `核算时间: ${now}`;
+        time.textContent = `核算时间: ${now}` + (report.savedAt ? ` · 存档: ${new Date(report.savedAt).toLocaleString('zh-CN')}` : '');
 
         header.appendChild(title);
         header.appendChild(time);
@@ -4852,26 +5023,12 @@ class SalaryApp {
         const tbody = document.createElement('tbody');
         let excludedReportCount = 0;
 
-        names.forEach((name, idx) => {
-            const record = this.data.staff[name];
-            const isExcluded = this.excludedStaff.has(name);
-            const rate = record.weeklyRate ?? record.rateMax ?? 0;
-            const hours = record.hours || 0;
-            const penalty = record.penalty || 0;
-            const extracted = (this.data.extractedWage && this.data.extractedWage[name]) || 0;
-            const finalTotal = formatWage((rate * hours) - penalty + extracted);
-
-            if (!isExcluded) {
-                totalAll += finalTotal;
-            } else {
-                excludedReportCount++;
-            }
+        report.rows.forEach(({ name, rate, hours, penalty, extracted, cycle, stored, excluded: isExcluded, finalTotal }, idx) => {
+            if (isExcluded) excludedReportCount++;
 
             const row = document.createElement('tr');
             if (isExcluded) row.className = 'excluded-row';
 
-            const cycle = (this.data.payrollCycles && this.data.payrollCycles[name]) || 1;
-            const stored = (this.data.storedWage && this.data.storedWage[name]) || 0;
             const cycleTag = cycle > 1 ? ` [${getPayrollCycleText(cycle)}]` : '';
             const storedTag = stored > 0 ? ` 已储存${formatNumber(stored)}ARS` : '';
 
@@ -4912,7 +5069,7 @@ class SalaryApp {
         totalLabelCell.textContent = '合计 (ARS)';
 
         const totalValueCell = document.createElement('td');
-        totalValueCell.textContent = formatNumber(totalAll);
+        totalValueCell.textContent = formatNumber(report.total);
 
         totalRow.appendChild(totalLabelCell);
         totalRow.appendChild(totalValueCell);
