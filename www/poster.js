@@ -407,12 +407,96 @@
     };
   }
 
+  /* ---------- 薪资对账单：独立明细布局，沿用日结海报画布组件 ---------- */
+  var PAYROLL_PAGE_SIZE = 14;
+
+  function payrollPageCount(report) {
+    return Math.max(1, Math.ceil(report.rows.length / PAYROLL_PAGE_SIZE));
+  }
+
+  function drawPayroll(canvas, report, page, cycleText) {
+    var count = payrollPageCount(report);
+    var start = page * PAYROLL_PAGE_SIZE;
+    var rows = report.rows.slice(start, start + PAYROLL_PAGE_SIZE);
+    var settled = report.rows.filter(function (row) { return row.excluded; }).length;
+    var c = canvas.getContext('2d');
+    var measure = new P(c, 1);
+    var W0 = W - PAD * 2, L = PAD + 28, R = W - PAD - 28;
+    var accent = '#5eead4', blue = '#38bdf8', white = '#f1f5f9', muted = '#a5b4c8';
+    var amount = function (n) { return String(Math.round(n)); };
+    var hours = function (n) { return n.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 1 }); };
+    var time = function (value) {
+      var d = new Date(value);
+      return localDateStr(d) + ' ' + d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+    };
+    var details = rows.map(function (row, i) {
+      var name = measure.wrap((start + i + 1) + '. ' + row.name, 36, 570, 800);
+      var extras = [];
+      if (row.cycle > 1) extras.push('发薪周期 ' + cycleText(row.cycle));
+      if (row.stored > 0) extras.push('已储存 ' + amount(row.stored));
+      if (row.extracted > 0) extras.push('提取 ' + amount(row.extracted));
+      var meta = hours(row.hours) + ' 小时   ·   时薪 ' + amount(row.rate) + '   ·   扣除 ' + amount(row.penalty);
+      var lines = measure.wrap(meta, 26, R - L, 600);
+      if (extras.length) lines = lines.concat(measure.wrap(extras.join('   ·   '), 26, R - L, 600));
+      var metaY = Math.max(90, 39 + (name.length - 1) * 44 + 43);
+      return { row: row, name: name, lines: lines, metaY: metaY, height: metaY + (lines.length - 1) * 35 + 25 };
+    });
+
+    var bodyTop = 420;
+    var bodyHeight = details.reduce(function (sum, d) { return sum + d.height; }, 0);
+    var H = bodyTop + bodyHeight + 130;
+    var s = Math.min(1.5, 5200 / H);
+    canvas.width = Math.round(W * s);
+    canvas.height = Math.round(H * s);
+    c = canvas.getContext('2d');
+    var p = new P(c, s);
+    var fit = function (text, size, width, weight) { return size * Math.min(1, width / Math.max(1, p.wide(text, size, weight))); };
+    c.fillStyle = p.grad(0, 0, 0, H, '#0a0f1f', '#0d1528');
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    p.glow(120, 100, 620, 'rgba(45,212,191,.16)');
+    p.glow(W - 80, 320, 550, 'rgba(56,189,248,.10)');
+
+    p.card(PAD, 57, 7, 85, 3, accent);
+    p.text('薪资对账单', PAD + 25, 100, white, 'left', 52, 800);
+    p.text('核算时间  ' + time(report.createdAt), PAD + 25, 140, muted, 'left', 24, 600);
+    var label = report.savedAt ? '历史存档' : '本次核算';
+    p.card(W - PAD - 170, 63, 170, 49, 24, 'rgba(94,234,212,.10)', 'rgba(94,234,212,.25)');
+    p.text(label, W - PAD - 85, 96, accent, 'center', 24, 700);
+
+    p.card(PAD, 174, W0, 168, 30, p.grad(PAD, 174, W - PAD, 342, 'rgba(45,212,191,.24)', 'rgba(56,189,248,.12)'), 'rgba(255,255,255,.17)');
+    p.text('应付合计 (ARS)', L, 225, white, 'left', 28, 700);
+    var total = amount(report.total);
+    p.text(total, L, 303, '#ffffff', 'left', fit(total, 72, 593, 800), 800);
+    p.text(report.rows.length + ' 人  ·  已结算 ' + settled + ' 人', R, 247, white, 'right', 26, 700);
+    p.text('已结算不计入合计', R, 293, muted, 'right', 23, 600);
+
+    p.text('●', PAD, 395, accent, 'left', 16, 800);
+    p.text('员工明细', PAD + 24, 397, white, 'left', 30, 800);
+    p.text('实发 (ARS)', R, 395, muted, 'right', 24, 700);
+    p.card(PAD, bodyTop, W0, bodyHeight, 26, 'rgba(255,255,255,.045)', 'rgba(255,255,255,.10)');
+    var y = bodyTop;
+    details.forEach(function (d, i) {
+      if (i) p.line(L, y, R, 'rgba(255,255,255,.12)');
+      d.name.forEach(function (line, j) { p.text(line, L, y + 39 + j * 44, d.row.excluded ? muted : white, 'left', 36, 800); });
+      var value = amount(d.row.finalTotal);
+      p.text(value, R, y + 39, d.row.excluded ? muted : accent, 'right', fit(value, 37, 295, 800), 800);
+      p.text(d.row.excluded ? '已结算' : '未结算', R, y + 71, d.row.excluded ? muted : blue, 'right', 23, 700);
+      d.lines.forEach(function (line, j) { p.text(line, L, y + d.metaY + j * 35, muted, 'left', 26, 600); });
+      y += d.height;
+    });
+    p.line(PAD, y + 34, W - PAD, 'rgba(255,255,255,.11)');
+    p.text(report.savedAt ? '存档时间  ' + time(report.savedAt) : 'CAJA  ·  薪资管理', PAD, y + 80, muted, 'left', 23, 600);
+    p.text('第 ' + (page + 1) + ' / ' + count + ' 页', W - PAD, y + 80, muted, 'right', 23, 700);
+  }
+
   window.LedgerPoster = {
     loadLedgerDay: loadLedgerDay,
     localDateStr: localDateStr,
     cashSpec: cashSpec,
     transferSpec: transferSpec,
     draw: draw,
+    drawPayroll: drawPayroll,
+    payrollPageCount: payrollPageCount,
     fmt: fmt
   };
 })();
