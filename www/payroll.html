@@ -2353,7 +2353,6 @@
             <button type="button" class="success" id="savePayrollReport" onclick="app.saveReport()">💾 保存本次</button>
             <button type="button" id="togglePayrollHistory" aria-controls="payrollReportHistory" aria-expanded="false" onclick="app.toggleReportHistory()">历史对账单</button>
             <button type="button" class="primary" id="openPayrollPoster" onclick="app.openReportPoster()">导出海报</button>
-            <button type="button" id="exportPayrollReport" onclick="app.exportReport()">导出 CSV</button>
         </div>
         <div class="report-history" id="payrollReportHistory" hidden>
             <label for="payrollReportDate">按核算日期查找</label>
@@ -5055,44 +5054,6 @@ class SalaryApp {
         }
     }
 
-    async exportReport() {
-        const report = this._report;
-        if (!report?.rows.length) return;
-        const cell = value => `"${String(value).replace(/"/g, '""')}"`;
-        // 姓名是用户输入，防止表格软件将其当成公式。
-        const safeName = name => /^[\s\uFEFF]*[=+\-@＝＋－＠]|^[\t\r\n]/.test(name) ? `'${name}` : name;
-        const lines = [
-            ['薪资对账单', '币种', 'ARS'],
-            ['核算时间', new Date(report.createdAt).toLocaleString('zh-CN')],
-            ...(report.savedAt ? [['存档时间', new Date(report.savedAt).toLocaleString('zh-CN')]] : []),
-            ['序号', '姓名', '本周时薪', '工时', '扣除', '已储存', '提取', '发薪周期', '实发', '结算状态'],
-            ...report.rows.map((row, i) => [i + 1, safeName(row.name), row.rate, row.hours, row.penalty,
-                row.stored, row.extracted, getPayrollCycleText(row.cycle), row.finalTotal,
-                row.excluded ? '已结算（不计入合计）' : '未结算']),
-            ['合计（不含已结算）', '', '', '', '', '', '', '', report.total, '']
-        ];
-        const text = '\uFEFF' + lines.map(line => line.map(cell).join(',')).join('\r\n') + '\r\n';
-        const stamp = (report.savedAt || report.createdAt).replace(/[:.]/g, '-');
-        const name = `薪资对账单_${stamp}.csv`;
-        try {
-            if (window.NativeBridge?.available) {
-                const result = await window.NativeBridge.call('shareFile', { name, text });
-                if (!result?.ok) throw new Error('Share failed');
-                return;
-            }
-            const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = name;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 30000);
-        } catch (e) {
-            this.showToast('对账单导出失败，请重试', 'error');
-        }
-    }
-
     openReportPoster() {
         if (!this._reportReady || !this._report?.rows.length) return;
         if (!window.LedgerPoster?.drawPayroll) {
@@ -5207,7 +5168,6 @@ class SalaryApp {
         save.disabled = !hasRows || this._savingReport || alreadySaved;
         save.textContent = alreadySaved ? '✓ 已存档' : '💾 保存本次';
         document.getElementById('openPayrollPoster').disabled = !hasRows;
-        document.getElementById('exportPayrollReport').disabled = !hasRows;
     }
 
     renderReport(report) {
