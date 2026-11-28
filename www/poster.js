@@ -407,8 +407,8 @@
     };
   }
 
-  /* ---------- 薪资对账单：独立明细布局，沿用日结海报画布组件 ---------- */
-  var PAYROLL_PAGE_SIZE = 14;
+  /* ---------- 薪资对账单：每人一卡，按从左到右、从上到下阅读 ---------- */
+  var PAYROLL_COLUMNS = 5, PAYROLL_PAGE_SIZE = PAYROLL_COLUMNS * 2;
 
   function payrollPageCount(report) {
     return Math.max(1, Math.ceil(report.rows.length / PAYROLL_PAGE_SIZE));
@@ -419,96 +419,88 @@
     var start = page * PAYROLL_PAGE_SIZE;
     var rows = report.rows.slice(start, start + PAYROLL_PAGE_SIZE);
     var settled = report.rows.filter(function (row) { return row.excluded; }).length;
-    var c = canvas.getContext('2d');
-    var measure = new P(c, 1);
-    var baseWidth = 1920, gap = 36, panelW = (baseWidth - PAD * 2 - gap) / 2;
-    var accent = '#5eead4', blue = '#38bdf8', white = '#f1f5f9', muted = '#a5b4c8';
+    var measure = new P(canvas.getContext('2d'), 1);
+    var width = 1600, margin = 62, gap = 19, cardW = 280;
+    var inner = cardW - 36, rowGap = 18, top = 238;
+    var white = '#eef4ff', muted = '#a9b7d0', aqua = '#85efd6', lilac = '#b6afee';
     var amount = function (n) { return String(Math.round(n)); };
     var hours = function (n) { return n.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 1 }); };
     var time = function (value) {
       var d = new Date(value);
       return localDateStr(d) + ' ' + d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
     };
-    var columns = [
-      { label: '工时', x: 400, width: 65, value: function (r) { return hours(r.hours); } },
-      { label: '时薪', x: 510, width: 89, value: function (r) { return amount(r.rate); } },
-      { label: '扣除', x: 630, width: 99, value: function (r) { return amount(r.penalty); } }
-    ];
-    var nameOffset = 68, rightOffset = panelW - 25;
-    var details = rows.map(function (row, i) {
-      var name = measure.wrap(row.name, 34, 250, 750);
-      var extras = [];
-      if (row.cycle > 1) extras.push('发薪 ' + cycleText(row.cycle));
-      if (row.stored > 0) extras.push('已储存 ' + amount(row.stored));
-      if (row.extracted > 0) extras.push('提取 ' + amount(row.extracted));
-      var lines = extras.length ? measure.wrap(extras.join('  ·  '), 23, rightOffset - nameOffset, 600) : [];
-      var core = Math.max(72, 44 + name.length * 38 - 26);
-      return { row: row, index: start + i + 1, name: name, lines: lines, core: core, height: core + lines.length * 29 };
+    var grid = [];
+    rows.forEach(function (row, i) {
+      var group = grid[Math.floor(i / PAYROLL_COLUMNS)];
+      if (!group) { group = { cards: [], nameLines: 1, extraLines: 1 }; grid.push(group); }
+      var names = measure.wrap(row.name, 25, inner, 750);
+      var extra = [];
+      if (row.cycle > 1) extra.push('发薪 ' + cycleText(row.cycle));
+      if (row.stored > 0) extra.push('已储存 ' + amount(row.stored));
+      if (row.extracted > 0) extra.push('提取 ' + amount(row.extracted));
+      var extras = extra.length ? measure.wrap(extra.join('  ·  '), 16, inner, 600) : [];
+      group.cards.push({ row: row, index: start + i + 1, names: names, extras: extras });
+      group.nameLines = Math.max(group.nameLines, names.length);
+      group.extraLines = Math.max(group.extraLines, extras.length);
     });
-
-    var bodyTop = 333, headerHeight = 62;
-    var split = Math.ceil(details.length / 2);
-    var panels = details.length <= 1 ? [details] : [details.slice(0, split), details.slice(split)];
-    var bodyHeight = headerHeight + Math.max.apply(null, panels.map(function (items) {
-      return items.reduce(function (sum, d) { return sum + d.height; }, 0);
-    }));
-    var H = Math.max(720, bodyTop + bodyHeight + 91);
-    var width = Math.max(baseWidth, H + 120);
-    var L = PAD + 28, R = width - PAD - 28;
-    var s = Math.min(1.5, 5200 / width, Math.sqrt(12000000 / (width * H)));
+    var H = top + 94;
+    grid.forEach(function (group) {
+      group.shift = (group.nameLines - 1) * 33;
+      group.height = 265 + group.shift + (group.extraLines - 1) * 24;
+      H += group.height + rowGap;
+    });
+    var s = Math.min(1.65, Math.sqrt(12000000 / (width * H)));
     canvas.width = Math.round(width * s);
     canvas.height = Math.round(H * s);
-    c = canvas.getContext('2d');
+    var c = canvas.getContext('2d');
     var p = new P(c, s);
     var fit = function (text, size, width, weight) { return size * Math.min(1, width / Math.max(1, p.wide(text, size, weight))); };
-    c.fillStyle = p.grad(0, 0, 0, H, '#0a0f1f', '#0d1528');
+    c.fillStyle = p.grad(0, 0, 0, H, '#101725', '#101925');
     c.fillRect(0, 0, canvas.width, canvas.height);
-    p.glow(120, 100, 620, 'rgba(45,212,191,.16)');
-    p.glow(width - 80, 320, 550, 'rgba(56,189,248,.10)');
+    p.glow(width - margin, 110, 610, 'rgba(95,82,177,.12)');
 
-    p.card(PAD, 42, 7, 75, 3, accent);
-    p.text('薪资对账单', PAD + 25, 81, white, 'left', 48, 800);
-    p.text('核算时间  ' + time(report.createdAt), PAD + 25, 116, muted, 'left', 24, 600);
-    var label = report.savedAt ? '历史存档' : '本次核算';
-    p.card(width - PAD - 170, 49, 170, 44, 22, 'rgba(94,234,212,.10)', 'rgba(94,234,212,.25)');
-    p.text(label, width - PAD - 85, 79, accent, 'center', 24, 700);
-
-    p.card(PAD, 149, width - PAD * 2, 156, 28, p.grad(PAD, 149, width - PAD, 305, 'rgba(45,212,191,.24)', 'rgba(56,189,248,.12)'), 'rgba(255,255,255,.17)');
-    p.text('应付合计 (ARS)', L, 198, white, 'left', 28, 700);
+    p.text('CAJA  /  PAYROLL', margin, 69, lilac, 'left', 18, 800);
+    p.text('薪资对账单', margin - 2, 147, white, 'left', 52, 800);
+    p.text(report.rows.length + ' 位员工  ·  ' + (report.rows.length - settled) + ' 位待付  ·  ' + settled + ' 位已结算', margin, 190, muted, 'left', 23, 600);
+    p.card(976, 51, 562, 153, 25, '#222449', '#34365c');
+    p.text('应付合计  /  ARS', 1007, 97, lilac, 'left', 20, 800);
     var total = amount(report.total);
-    p.text(total, L, 272, '#ffffff', 'left', fit(total, 68, 565, 800), 800);
-    p.text(report.rows.length + ' 人  ·  已结算 ' + settled + ' 人', R, 220, white, 'right', 26, 700);
-    p.text('已结算不计入合计', R, 262, muted, 'right', 23, 600);
+    p.text(total, 1005, 166, white, 'left', fit(total, 60, 348, 800), 800);
+    p.text('不含已结算', 1509, 172, lilac, 'right', 18, 600);
 
-    var panelStart = (width - panels.length * panelW - (panels.length - 1) * gap) / 2;
-    panels.forEach(function (items, panelIndex) {
-      var x = panelStart + panelIndex * (panelW + gap);
-      var left = x + 25, nameX = x + nameOffset, right = x + rightOffset;
-      p.card(x, bodyTop, panelW, bodyHeight, 24, 'rgba(255,255,255,.045)', 'rgba(255,255,255,.10)');
-      p.text('员工', nameX, bodyTop + 39, white, 'left', 27, 800);
-      columns.forEach(function (column) { p.text(column.label, x + column.x, bodyTop + 39, muted, 'right', 24, 700); });
-      p.text('实发 (ARS)', right, bodyTop + 39, white, 'right', 26, 800);
-      var y = bodyTop + headerHeight;
-      items.forEach(function (d, i) {
-        var row = d.row;
-        p.line(left, y, right, 'rgba(255,255,255,.11)');
-        if (i % 2 === 1) p.card(x + 10, y + 2, panelW - 20, d.height - 4, 12, 'rgba(148,163,184,.035)');
-        p.text(String(d.index).padStart(2, '0'), left, y + 42, muted, 'left', 20, 700);
-        d.name.forEach(function (line, j) { p.text(line, nameX, y + 43 + j * 38, row.excluded ? muted : white, 'left', 34, 750); });
-        columns.forEach(function (column) {
-          var text = column.value(row);
-          var color = row.excluded ? muted : column.label === '扣除' && row.penalty > 0 ? '#fda4af' : white;
-          p.text(text, x + column.x, y + 43, color, 'right', fit(text, 27, column.width, 650), 650);
+    var y = top;
+    grid.forEach(function (group) {
+      var gridW = group.cards.length * cardW + (group.cards.length - 1) * gap;
+      var startX = (width - gridW) / 2;
+      group.cards.forEach(function (item, i) {
+        var row = item.row, paid = row.excluded;
+        var x = startX + i * (cardW + gap), left = x + 18, right = x + cardW - 18;
+        var fg = paid ? muted : white, netColor = paid ? muted : aqua;
+        p.card(x, y, cardW, group.height, 19, paid ? '#1a2231' : '#1e2b42', '#34435c');
+        p.text(String(item.index).padStart(2, '0'), left, y + 38, lilac, 'left', 17, 800);
+        var status = paid ? '已结算' : '待付';
+        var pillW = p.wide(status, 16, 800) + 24;
+        p.card(right - pillW, y + 15, pillW, 30, 15, paid ? '#273447' : '#173d3e');
+        p.text(status, right - pillW / 2, y + 36, netColor, 'center', 16, 800);
+        item.names.forEach(function (name, j) {
+          p.text(name, left, y + 85 + j * 33, fg, 'left', 25, 750);
         });
-        var value = amount(row.finalTotal);
-        p.text(value, right, y + 34, row.excluded ? muted : accent, 'right', fit(value, 34, 185, 800), 800);
-        p.text(row.excluded ? '已结算' : '未结算', right, y + 58, row.excluded ? muted : blue, 'right', 20, 700);
-        d.lines.forEach(function (line, j) { p.text(line, nameX, y + d.core + 15 + j * 29, muted, 'left', 23, 600); });
-        y += d.height;
+        var body = y + group.shift;
+        var net = amount(row.finalTotal);
+        p.text(net, left, body + 145, netColor, 'left', fit(net, 42, inner - 51, 800), 800);
+        p.text('ARS', right, body + 144, muted, 'right', 16, 800);
+        p.line(left, body + 163, right, '#41506a');
+        var base = hours(row.hours) + ' 小时  ·  时薪 ' + amount(row.rate);
+        p.text(base, left, body + 192, muted, 'left', fit(base, 18, inner, 600), 600);
+        var penalty = '扣除 ' + amount(row.penalty);
+        p.text(penalty, left, body + 219, row.penalty > 0 && !paid ? '#ffb1b8' : muted, 'left', fit(penalty, 18, inner, 600), 600);
+        item.extras.forEach(function (line, j) { p.text(line, left, body + 245 + j * 24, muted, 'left', 16, 600); });
       });
+      y += group.height + rowGap;
     });
-    p.text(report.savedAt ? '存档时间  ' + time(report.savedAt) : 'CAJA  ·  薪资管理', PAD, H - 34, muted, 'left', 23, 600);
-    p.text('第 ' + (page + 1) + ' / ' + count + ' 页', width - PAD, H - 34, muted, 'right', 23, 700);
+    p.text('CAJA  /  薪资管理', margin, H - 38, muted, 'left', 17, 700);
+    p.text('核算时间  ' + time(report.createdAt) + (report.savedAt ? '   /   存档时间  ' + time(report.savedAt) : ''), width / 2, H - 38, muted, 'center', 17, 600);
+    p.text('第 ' + (page + 1) + ' / ' + count + ' 页', width - margin, H - 38, muted, 'right', 17, 700);
   }
 
   window.LedgerPoster = {
