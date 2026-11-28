@@ -2220,8 +2220,11 @@
         .report-poster [hidden] { display: none !important; }
         .report-poster-head { display: flex; align-items: center; justify-content: space-between; }
         .report-poster-head h2 { margin: 0; font-size: 16px; }
+        .report-poster-head-actions { display: flex; gap: 6px; }
+        .report-poster-head-actions button { padding: 6px 9px; white-space: nowrap; }
         .report-poster-scroll { flex: 1 1 auto; min-height: 100px; overflow: auto; overscroll-behavior: contain; border-radius: 12px; background: #0a0f1f; }
         .report-poster-scroll canvas { display: block; width: 100%; height: auto; }
+        .report-poster-scroll.is-zoomed canvas { width: max(1080px, 100%); max-width: none; }
         .report-poster-pages, .report-poster-actions { display: flex; align-items: center; gap: 8px; }
         .report-poster-pages span { flex: 1; text-align: center; color: var(--text-muted); font-size: 12px; }
         .report-poster button { min-height: 40px; justify-content: center; }
@@ -2233,7 +2236,7 @@
 <link rel="stylesheet" href="./bottom-bar.css">
 <script src="./native-bridge.js"></script>
 <script src="./backup-core.js"></script>
-<script src="./poster.js?v=payroll-poster-2" defer></script>
+<script src="./poster.js?v=payroll-poster-3" defer></script>
 </head>
 <body>
 
@@ -2371,7 +2374,11 @@
      onclick="if(event.target===this) app.closeReportPoster()" onkeydown="if(event.key==='Escape') app.closeReportPoster()">
     <div class="modal-content report-poster">
         <div class="report-poster-head"><h2 id="payrollPosterTitle">薪资对账单 · 海报预览</h2>
-            <button type="button" id="closePayrollPoster" onclick="app.closeReportPoster()">关闭</button></div>
+            <div class="report-poster-head-actions">
+                <button type="button" id="zoomPayrollPoster" aria-pressed="false" onclick="app.toggleReportPosterZoom()">放大</button>
+                <button type="button" id="closePayrollPoster" onclick="app.closeReportPoster()">关闭</button>
+            </div>
+        </div>
         <div class="report-poster-scroll" id="payrollPosterScroll"><canvas id="payrollPosterCanvas" aria-label="薪资对账单海报"></canvas></div>
         <div class="report-poster-pages" id="payrollPosterPages" hidden>
             <button type="button" id="prevPayrollPoster" onclick="app.setReportPosterPage(app._reportPosterPage - 1)">上一页</button>
@@ -5024,6 +5031,7 @@ class SalaryApp {
             return;
         }
         this._reportPoster = this._report;
+        this.toggleReportPosterZoom(false);
         try { this.setReportPosterPage(0); }
         catch (e) {
             this._reportPoster = null;
@@ -5050,12 +5058,22 @@ class SalaryApp {
         const get = id => document.getElementById(id);
         LedgerPoster.drawPayroll(get('payrollPosterCanvas'), report, page, getPayrollCycleText);
         this._reportPosterPage = page;
-        get('payrollPosterScroll').scrollTop = 0;
+        get('payrollPosterScroll').scrollTo(0, 0);
         get('payrollPosterPages').hidden = count === 1;
         get('prevPayrollPoster').disabled = page === 0;
         get('nextPayrollPoster').disabled = page === count - 1;
         get('payrollPosterPageLabel').textContent = `${page + 1} / ${count}`;
         get('payrollPosterNote').textContent = count === 1 ? '海报包含员工姓名和工资，请按需分享。' : '每次导出当前页。海报包含员工姓名和工资，请按需分享。';
+    }
+
+    toggleReportPosterZoom(force) {
+        const scroll = document.getElementById('payrollPosterScroll');
+        const zoom = document.getElementById('zoomPayrollPoster');
+        const on = typeof force === 'boolean' ? force : !scroll.classList.contains('is-zoomed');
+        scroll.classList.toggle('is-zoomed', on);
+        scroll.scrollTo(0, 0);
+        zoom.textContent = on ? '全图' : '放大';
+        zoom.setAttribute('aria-pressed', String(on));
     }
 
     closeReportPoster() {
