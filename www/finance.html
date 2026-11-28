@@ -865,33 +865,64 @@
 <script src="./native-bridge.js"></script>
 <script src="./backup-core.js"></script>
 <style>
-    /* 页头保持原样；右侧固定导航不占页面滚动空间。 */
+    /* 财务页独立外观：不改其他模块的公共主题。 */
     body[data-translucent-nav] .header {
-        background:rgba(15,23,42,.72) !important;
+        background: var(--bg) !important;
         -webkit-backdrop-filter:none !important;
         backdrop-filter:none !important;
+        border-bottom: 1px solid var(--border);
     }
-    body { --finance-nav-width: clamp(66px, 19vw, 90px); --finance-nav-edge: max(8px, env(safe-area-inset-right, 0px)); }
-    .container { box-sizing: border-box; padding-right: calc(var(--finance-nav-width) + var(--finance-nav-edge) + 10px); }
+    .header.finance-header {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px;
+        padding: calc(7px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 7px max(12px, env(safe-area-inset-left, 0px));
+    }
+    .finance-title { min-width: 0; display: grid; gap: 3px; }
+    .finance-header .finance-title h1 { display: block; white-space: nowrap; font-size: clamp(15px, 4.5vw, 19px); line-height: 1.2; letter-spacing: .1px; }
+    .finance-header #globalStatus {
+        justify-self: start; display: inline-flex; align-items: center; gap: 5px;
+        padding: 0; background: none; color: var(--text-muted); font-size: 11px; line-height: 1.25; white-space: nowrap;
+    }
+    .finance-header #globalStatus::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+    .finance-header #globalStatus.status-cleared { color: var(--green); }
+    .finance-header .header-actions { align-items: center; gap: 2px; }
+    .finance-header .header-actions button {
+        display: grid; justify-items: center; align-content: center; gap: 3px; width: 42px; height: 44px;
+        border: none; border-radius: 11px !important; background: transparent !important;
+        box-shadow: none !important; padding: 0; color: var(--text); white-space: nowrap; font-size: 10px; line-height: 1;
+    }
+    .finance-icon { display: block; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    body { --finance-nav-width: clamp(50px, 14vw, 64px); --finance-nav-edge: max(6px, env(safe-area-inset-right, 0px)); }
+    .container { box-sizing: border-box; padding-right: calc(var(--finance-nav-width) + var(--finance-nav-edge) + 8px); }
     .tabs[data-side-tabs] {
         position: fixed !important; z-index: 160;
-        top: calc(var(--fixed-header-height, 122px) + 10px); right: var(--finance-nav-edge);
+        top: calc(var(--fixed-header-height, 66px) + 8px); right: var(--finance-nav-edge);
         bottom: auto; width: var(--finance-nav-width); box-sizing: border-box;
-        max-height: max(48px, calc(100vh - var(--fixed-header-height, 122px) - 106px - env(safe-area-inset-bottom, 0px)));
-        max-height: max(48px, calc(100dvh - var(--fixed-header-height, 122px) - 106px - env(safe-area-inset-bottom, 0px)));
-        margin: 0; padding: 4px !important; border-radius: 17px;
+        max-height: max(44px, calc(100vh - var(--fixed-header-height, 66px) - 96px - env(safe-area-inset-bottom, 0px)));
+        max-height: max(44px, calc(100dvh - var(--fixed-header-height, 66px) - 96px - env(safe-area-inset-bottom, 0px)));
+        margin: 0; padding: 3px !important; border-radius: 14px;
         flex-direction: column; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
-        background: rgba(15,23,42,.96); -webkit-backdrop-filter: none; backdrop-filter: none;
+        background: var(--surface); border: 1px solid var(--border); box-shadow: none;
+        -webkit-backdrop-filter: none; backdrop-filter: none;
     }
     .tabs[data-side-tabs] .tab {
         display: grid; justify-items: center; align-content: center; gap: 3px;
-        flex: none; width: 100%; min-height: 54px; box-sizing: border-box;
-        padding: 5px 1px !important; border-radius: 12px !important;
-        color: var(--text-muted); font-size: 11px; line-height: 1.25; text-align: center;
+        flex: none; width: 100%; min-height: 44px; box-sizing: border-box;
+        padding: 3px 0 !important; border-radius: 9px !important; box-shadow: none !important;
+        color: var(--text-muted); font-size: 10px; line-height: 1.2; text-align: center;
     }
-    .tabs[data-side-tabs] .tab.active { color: #fff; }
-    .tabs[data-side-tabs] .tab span:first-child { font-size: 17px; line-height: 1.1; }
-    .tabs[data-side-tabs] .glass-ind { border-radius: 12px; }
+    .tabs[data-side-tabs] .tab.active { color: var(--cyan) !important; }
+    .tabs[data-side-tabs] .glass-ind { border-radius: 9px; background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.16); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .container .caja-card, .container .section, .container .platform-card {
+        background: var(--surface) !important; border: 1px solid var(--border) !important;
+        border-radius: 15px !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none;
+    }
+    .container .caja-card.active, .container .platform-card.active { border-color: rgba(6,182,212,.6) !important; }
+    .container .caja-card.has-session { border-color: var(--yellow) !important; }
+    .container .caja-card.cleared { border-color: var(--green) !important; }
+    .bottom-bar.finance-actions { gap: 6px; border-radius: 16px !important; background: var(--surface) !important; border: 1px solid var(--border); box-shadow: none !important; }
+    .bottom-bar.finance-actions button { min-width: 0; min-height: 44px; padding: 7px 4px !important; border-radius: 11px !important; font-size: 12px; white-space: nowrap; box-shadow: none !important; }
+    .bottom-bar.finance-actions .danger { color: var(--red); background: transparent !important; border: 1px solid var(--border) !important; }
+    .bottom-bar.finance-actions .success { color: var(--green); background: rgba(16,185,129,.10) !important; border: 1px solid rgba(16,185,129,.24) !important; }
     /* 内容实际变窄时，网格轨道不能以旧的固定最小宽度撑开。 */
     .container .caja-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
     @media (max-width: 480px) {
@@ -905,29 +936,29 @@
 </style>
 </head>
 <body data-translucent-nav>
-<div class="header">
-    <h1>🏦 财务联动系统 <span style="font-size:12px; color:var(--text-muted); font-weight:normal;">[智能流转版]</span></h1>
-    <div style="display:flex; align-items:center; gap:12px;">
+<div class="header finance-header">
+    <div class="finance-title">
+        <h1>财务联动系统</h1>
         <span id="globalStatus" class="status-badge status-not-started">未转结</span>
-        <div class="header-actions">
-            <button onclick="app.exportData()" title="导出JSON">📤 导出</button>
-            <button onclick="app.importData()" title="导入JSON">📥 导入</button>
-            <button onclick="app.showHistory()" title="历史记录">📋 历史</button>
-            <input type="file" id="importFile" style="display:none" accept=".json" onchange="app.handleImport(this)">
-        </div>
+    </div>
+    <div class="header-actions">
+        <button type="button" onclick="app.exportData()" title="导出JSON"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M5 13v7h14v-7"/></svg><span>导出</span></button>
+        <button type="button" onclick="app.importData()" title="导入JSON"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 13v7h14v-7"/></svg><span>导入</span></button>
+        <button type="button" onclick="app.showHistory()" title="历史记录"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8m0-5v5h5m4-1v5l3 2"/></svg><span>历史</span></button>
+        <input type="file" id="importFile" style="display:none" accept=".json" onchange="app.handleImport(this)">
     </div>
 </div>
 
 <div class="container">
 
     <nav class="tabs" data-side-tabs aria-label="财务导航">
-        <button type="button" class="tab active" onclick="app.switchTab('caja')"><span aria-hidden="true">💰</span><span>Caja清点</span></button>
-        <button type="button" class="tab" onclick="app.switchTab('settle')"><span aria-hidden="true">🧮</span><span>结算分配</span></button>
-        <button type="button" class="tab" onclick="app.switchTab('base')"><span aria-hidden="true">📊</span><span>基础账目</span></button>
-        <button type="button" class="tab" onclick="app.switchTab('platform')"><span aria-hidden="true">🏪</span><span>平台项目</span></button>
-        <button type="button" class="tab" onclick="app.switchTab('report')"><span aria-hidden="true">📈</span><span>实时报表</span></button>
-        <button type="button" class="tab" onclick="app.switchTab('carry')"><span aria-hidden="true">⚡</span><span>一键结转</span></button>
-        <button type="button" class="tab" onclick="app.switchTab('coeff')"><span aria-hidden="true">⚙️</span><span>加权系数</span></button>
+        <button type="button" class="tab active" onclick="app.switchTab('caja')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 10a4 4 0 0 0 4-4m14 4a4 4 0 0 1-4-4M3 14a4 4 0 0 1 4 4m14-4a4 4 0 0 0-4 4"/><circle cx="12" cy="12" r="2.5"/></svg><span>Caja清点</span></button>
+        <button type="button" class="tab" onclick="app.switchTab('settle')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 9h16M9 13h.01M15 13h.01M9 17h.01M15 17h.01" stroke-width="2"/></svg><span>结算分配</span></button>
+        <button type="button" class="tab" onclick="app.switchTab('base')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M8 16v-4m5 4V7m5 9V4"/></svg><span>基础账目</span></button>
+        <button type="button" class="tab" onclick="app.switchTab('platform')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zm0 9h7v7h-7zm-9 0h7v7H4z"/></svg><span>平台项目</span></button>
+        <button type="button" class="tab" onclick="app.switchTab('report')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M6 15l5-5 4 2 5-6"/></svg><span>实时报表</span></button>
+        <button type="button" class="tab" onclick="app.switchTab('carry')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-8 12h6l-1 8 9-12h-6z"/></svg><span>一键结转</span></button>
+        <button type="button" class="tab" onclick="app.switchTab('coeff')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4M10 17v4"/></svg><span>加权系数</span></button>
     </nav>
 
     <div id="tab-caja" class="tab-content active">
@@ -1403,10 +1434,10 @@
     </div>
 </div>
 
-<div class="bottom-bar">
-    <button onclick="app.resetAll()" class="danger" style="flex:0.5;">🗑️ 重置全部</button>
-    <button onclick="app.saveToStorage()" class="success" style="flex:1.5;">💾 保存到本地</button>
-    <button onclick="app.markAllCleared()" id="btnMarkCleared" class="primary" style="flex:1;">✓ 标记已清点</button>
+<div class="bottom-bar finance-actions">
+    <button onclick="app.resetAll()" class="danger" style="flex:0.75;">重置</button>
+    <button onclick="app.saveToStorage()" class="success" style="flex:1.15;">保存到本地</button>
+    <button onclick="app.markAllCleared()" id="btnMarkCleared" class="primary" style="flex:1.25;">✓ 标记已清点</button>
 </div>
 
 
