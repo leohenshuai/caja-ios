@@ -10,6 +10,7 @@
     bar.insertBefore(ind, bar.firstChild);
     var first = true;
     function move(animate) {
+      if (vertical && window.matchMedia('(prefers-reduced-motion: reduce)').matches) animate = false;
       var act = bar.querySelector('.tab.active');
       if (!act) { ind.style.opacity = 0; return; }
       var x = act.offsetLeft, w = act.offsetWidth, y = act.offsetTop, h = act.offsetHeight;
