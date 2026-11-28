@@ -2225,11 +2225,9 @@
         .report-poster [hidden] { display: none !important; }
         .report-poster-head { display: flex; align-items: center; justify-content: space-between; }
         .report-poster-head h2 { margin: 0; font-size: 16px; }
-        .report-poster-head-actions { display: flex; gap: 6px; }
-        .report-poster-head-actions button { padding: 6px 9px; white-space: nowrap; }
-        .report-poster-scroll { flex: 1 1 auto; min-height: 100px; overflow: auto; overscroll-behavior: contain; border-radius: 12px; background: #0a0f1f; }
-        .report-poster-scroll canvas { display: block; width: 100%; height: auto; }
-        .report-poster-scroll.is-zoomed canvas { width: max(1080px, 100%); max-width: none; }
+        .report-poster-head button { padding: 6px 9px; white-space: nowrap; }
+        .report-poster-scroll { flex: 1 1 auto; min-height: 100px; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; touch-action: pan-x pan-y; border-radius: 12px; background: #0a0f1f; }
+        .report-poster-scroll canvas { display: block; width: 100%; max-width: none; height: auto; }
         .report-poster-pages, .report-poster-actions { display: flex; align-items: center; gap: 8px; }
         .report-poster-pages span { flex: 1; text-align: center; color: var(--text-muted); font-size: 12px; }
         .report-poster button { min-height: 40px; justify-content: center; }
@@ -2383,10 +2381,7 @@
      onclick="if(event.target===this) app.closeReportPoster()" onkeydown="if(event.key==='Escape') app.closeReportPoster()">
     <div class="modal-content report-poster">
         <div class="report-poster-head"><h2 id="payrollPosterTitle">薪资对账单 · 海报预览</h2>
-            <div class="report-poster-head-actions">
-                <button type="button" id="zoomPayrollPoster" aria-pressed="false" onclick="app.toggleReportPosterZoom()">放大</button>
-                <button type="button" id="closePayrollPoster" onclick="app.closeReportPoster()">关闭</button>
-            </div>
+            <button type="button" id="closePayrollPoster" onclick="app.closeReportPoster()">关闭</button>
         </div>
         <div class="report-poster-scroll" id="payrollPosterScroll"><canvas id="payrollPosterCanvas" aria-label="薪资对账单海报"></canvas></div>
         <div class="report-poster-pages" id="payrollPosterPages" hidden>
@@ -5062,7 +5057,8 @@ class SalaryApp {
             return;
         }
         this._reportPoster = this._report;
-        this.toggleReportPosterZoom(false);
+        this._reportPosterScale = 1;
+        this.bindReportPosterPinch();
         try { this.setReportPosterPage(0); }
         catch (e) {
             this._reportPoster = null;
@@ -5087,29 +5083,67 @@ class SalaryApp {
         const count = LedgerPoster.payrollPageCount(report);
         if (page < 0 || page >= count) return;
         const get = id => document.getElementById(id);
-        LedgerPoster.drawPayroll(get('payrollPosterCanvas'), report, page, getPayrollCycleText);
+        const canvas = get('payrollPosterCanvas');
+        LedgerPoster.drawPayroll(canvas, report, page, getPayrollCycleText);
+        canvas.style.width = `${this._reportPosterScale * 100}%`;
         this._reportPosterPage = page;
+        this._reportPosterPinch = null;
         get('payrollPosterScroll').scrollTo(0, 0);
         get('payrollPosterPages').hidden = count === 1;
         get('prevPayrollPoster').disabled = page === 0;
         get('nextPayrollPoster').disabled = page === count - 1;
         get('payrollPosterPageLabel').textContent = `${page + 1} / ${count}`;
-        get('payrollPosterNote').textContent = count === 1 ? '海报包含员工姓名和工资，请按需分享。' : '每次导出当前页。海报包含员工姓名和工资，请按需分享。';
+        const gestureHint = '双指放大或缩小，放大后可拖动。海报包含薪资信息，请按需分享。';
+        get('payrollPosterNote').textContent = (count > 1 ? '每次导出当前页。' : '') + gestureHint;
     }
 
-    toggleReportPosterZoom(force) {
+    bindReportPosterPinch() {
+        if (this._reportPosterPinchBound) return;
+        this._reportPosterPinchBound = true;
         const scroll = document.getElementById('payrollPosterScroll');
-        const zoom = document.getElementById('zoomPayrollPoster');
-        const on = typeof force === 'boolean' ? force : !scroll.classList.contains('is-zoomed');
-        scroll.classList.toggle('is-zoomed', on);
-        scroll.scrollTo(0, 0);
-        zoom.textContent = on ? '全图' : '放大';
-        zoom.setAttribute('aria-pressed', String(on));
+        const canvas = document.getElementById('payrollPosterCanvas');
+        const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+        const pinch = event => {
+            if (!this._reportPoster || event.touches.length !== 2) {
+                this._reportPosterPinch = null;
+                return;
+            }
+            if (event.cancelable) event.preventDefault();
+            const [a, b] = [event.touches[0], event.touches[1]];
+            const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+            if (distance < 1) return;
+            const rect = scroll.getBoundingClientRect();
+            const x = (a.clientX + b.clientX) / 2 - rect.left;
+            const y = (a.clientY + b.clientY) / 2 - rect.top;
+            if (!this._reportPosterPinch) {
+                const scale = this._reportPosterScale;
+                const bounds = canvas.getBoundingClientRect();
+                this._reportPosterPinch = {
+                    distance, scale,
+                    x: clamp(scroll.scrollLeft + x, 0, bounds.width) / scale,
+                    y: clamp(scroll.scrollTop + y, 0, bounds.height) / scale
+                };
+                return;
+            }
+            // 把两指之间的海报内容留在两指中心，缩放只改变预览的 CSS 尺寸。
+            const start = this._reportPosterPinch;
+            const scale = clamp(start.scale * distance / start.distance, 1, 4);
+            this._reportPosterScale = scale;
+            canvas.style.width = `${scale * 100}%`;
+            scroll.scrollLeft = start.x * scale - x;
+            scroll.scrollTop = start.y * scale - y;
+        };
+        scroll.addEventListener('touchstart', pinch, { passive: false });
+        scroll.addEventListener('touchmove', pinch, { passive: false });
+        const end = () => { this._reportPosterPinch = null; };
+        scroll.addEventListener('touchend', end);
+        scroll.addEventListener('touchcancel', end);
     }
 
     closeReportPoster() {
         document.getElementById('payrollPosterModal').classList.remove('show');
         this._reportPoster = null;
+        this._reportPosterPinch = null;
         const canvas = document.getElementById('payrollPosterCanvas');
         canvas.width = canvas.height = 1;
         document.getElementById('openPayrollPoster').focus({ preventScroll: true });
