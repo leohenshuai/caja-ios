@@ -866,32 +866,43 @@
 <script src="./backup-core.js"></script>
 <style>
     /* 仅精简财务页头和右侧导航，正文与底栏沿用原样。 */
+    body[data-translucent-nav] {
+        --finance-nav-surface: #101a2d;
+        --finance-nav-line: rgba(148,163,184,.20);
+        --finance-nav-width: clamp(52px, 13.4vw, 60px);
+        --finance-nav-edge: max(6px, env(safe-area-inset-right, 0px));
+    }
     body[data-translucent-nav] .header {
-        background: rgba(15,23,42,.94) !important;
-        -webkit-backdrop-filter:none !important;
-        backdrop-filter:none !important;
-        border-bottom: 1px solid var(--border);
+        background: var(--finance-nav-surface) !important;
+        -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+        border-bottom: 1px solid var(--finance-nav-line) !important;
+        box-shadow: none;
     }
     .header.finance-header {
-        display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px;
-        padding: calc(7px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 7px max(12px, env(safe-area-inset-left, 0px));
+        display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px;
+        padding: calc(3px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 3px max(12px, env(safe-area-inset-left, 0px));
     }
-    .finance-title { min-width: 0; display: grid; gap: 3px; }
-    .finance-header .finance-title h1 { display: block; white-space: nowrap; font-size: clamp(15px, 4.5vw, 19px); line-height: 1.2; letter-spacing: .1px; }
+    .finance-title { min-width: 0; display: flex; align-items: center; gap: 7px; }
+    .finance-header .finance-title h1 { display: block; white-space: nowrap; font-size: clamp(15px, 4.3vw, 18px); line-height: 1.2; letter-spacing: .1px; }
     .finance-header #globalStatus {
-        justify-self: start; display: inline-flex; align-items: center; gap: 5px;
-        padding: 0; background: none; color: var(--text-muted); font-size: 11px; line-height: 1.25; white-space: nowrap;
+        display: inline-flex; flex: none; align-items: center; gap: 4px;
+        padding: 3px 6px; border-radius: 6px; background: rgba(148,163,184,.09);
+        color: var(--text-muted); font-size: 10px; line-height: 1.2; white-space: nowrap;
     }
-    .finance-header #globalStatus::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-    .finance-header #globalStatus.status-cleared { color: var(--green); }
-    .finance-header .header-actions { align-items: center; gap: 2px; }
+    .finance-header #globalStatus::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+    .finance-header #globalStatus.status-cleared { color: var(--green); background: rgba(16,185,129,.10); }
+    .finance-header .header-actions { align-items: center; gap: 0; border-radius: 11px; background: rgba(148,163,184,.07); }
     .finance-header .header-actions button {
-        display: grid; justify-items: center; align-content: center; gap: 3px; width: 42px; height: 44px;
-        border: none; border-radius: 11px !important; background: transparent !important;
+        display: grid; justify-items: center; align-content: center; gap: 3px; width: 44px; height: 44px;
+        border: none; border-radius: 9px !important; background: transparent !important;
         box-shadow: none !important; padding: 0; color: var(--text); white-space: nowrap; font-size: 10px; line-height: 1;
     }
-    .finance-icon { display: block; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-    body { --finance-nav-width: clamp(50px, 14vw, 64px); --finance-nav-edge: max(6px, env(safe-area-inset-right, 0px)); }
+    .finance-header .header-actions button:active { background: rgba(148,163,184,.13) !important; }
+    .finance-icon { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    @media (max-width: 345px) {
+        .finance-title { flex-direction: column; align-items: flex-start; gap: 1px; }
+        .finance-header #globalStatus { padding: 1px 5px; }
+    }
     .container { box-sizing: border-box; padding-right: calc(var(--finance-nav-width) + var(--finance-nav-edge) + 8px); }
     .tabs[data-side-tabs] {
         position: fixed !important; z-index: 160;
@@ -899,9 +910,9 @@
         bottom: auto; width: var(--finance-nav-width); box-sizing: border-box;
         max-height: max(44px, calc(100vh - var(--fixed-header-height, 66px) - 96px - env(safe-area-inset-bottom, 0px)));
         max-height: max(44px, calc(100dvh - var(--fixed-header-height, 66px) - 96px - env(safe-area-inset-bottom, 0px)));
-        margin: 0; padding: 3px !important; border-radius: 14px;
+        margin: 0; padding: 3px !important; border-radius: 12px;
         flex-direction: column; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
-        background: rgba(15,23,42,.94); border: 1px solid var(--border); box-shadow: none;
+        background: var(--finance-nav-surface); border: 1px solid var(--finance-nav-line); box-shadow: none;
         -webkit-backdrop-filter: none; backdrop-filter: none;
     }
     .tabs[data-side-tabs] .tab {
@@ -911,7 +922,11 @@
         color: var(--text-muted); font-size: 10px; line-height: 1.2; text-align: center;
     }
     .tabs[data-side-tabs] .tab.active { color: var(--cyan) !important; }
-    .tabs[data-side-tabs] .glass-ind { border-radius: 9px; background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.16); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .tabs[data-side-tabs] .glass-ind { border-radius: 8px; background: rgba(56,189,248,.10); border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .tabs[data-side-tabs] .glass-ind::before {
+        content: ''; position: absolute; left: 0; top: 25%; bottom: 25%; width: 2px;
+        border-radius: 2px; background: var(--cyan);
+    }
     /* 内容实际变窄时，网格轨道不能以旧的固定最小宽度撑开。 */
     .container .caja-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
     @media (max-width: 480px) {
