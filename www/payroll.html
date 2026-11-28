@@ -1014,7 +1014,11 @@
         .report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
         .report-actions button:disabled { opacity: .45; cursor: default; }
         .report-history { margin-bottom: 12px; }
+        .report-date-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; }
+        .report-date-row input { flex: 1; min-width: 0; width: 0; height: 42px; box-sizing: border-box; padding: 6px 10px; color-scheme: dark; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 16px; }
+        .report-date-row button { flex: none; min-height: 42px; white-space: nowrap; }
         .report-history select { display: block; width: 100%; margin-top: 6px; padding: 10px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+        .report-missing-date { text-align: center; color: var(--text-muted); }
         .report {
             background: var(--surface);
             border: 1px solid var(--border);
@@ -2352,6 +2356,11 @@
             <button type="button" id="exportPayrollReport" onclick="app.exportReport()">导出 CSV</button>
         </div>
         <div class="report-history" id="payrollReportHistory" hidden>
+            <label for="payrollReportDate">按核算日期查找</label>
+            <div class="report-date-row">
+                <input type="date" id="payrollReportDate" onchange="app.setReportHistoryDate(this.value)" disabled>
+                <button type="button" id="clearPayrollReportDate" onclick="app.setReportHistoryDate('')" disabled>全部日期</button>
+            </div>
             <label for="payrollHistorySelect">查看对账单</label>
             <select id="payrollHistorySelect" onchange="app.selectReport(this.value)">
                 <option value="">本次对账单</option>
@@ -4302,7 +4311,7 @@ class SalaryApp {
         } else {
             if (note) note.remove();
         }
-        if (!this._reportKey && document.getElementById('tab-report').classList.contains('active')) {
+        if (!this._reportKey && this.canShowCurrentReport() && document.getElementById('tab-report').classList.contains('active')) {
             this.generateReport();
         }
     }
@@ -4901,6 +4910,16 @@ class SalaryApp {
         this.showToast(`${targetName} 扣除: ${formatNumber(oldVal)} → ${formatNumber(newVal)} ARS`, 'success');
     }
 
+    reportCalendarDay(value = new Date()) {
+        const d = new Date(value);
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    canShowCurrentReport() {
+        return !this._reportDateFilter || this._reportDateFilter === this.reportCalendarDay();
+    }
+
     generateReport() {
         const rows = this.getStaffNames().map(name => {
             const record = this.data.staff[name];
@@ -4916,8 +4935,9 @@ class SalaryApp {
                 finalTotal: formatWage(rate * hours - penalty + extracted)
             };
         });
+        const now = new Date();
         this._report = {
-            version: 1, createdAt: new Date().toISOString(), rows,
+            version: 1, createdAt: now.toISOString(), reportDate: this.reportCalendarDay(now), rows,
             total: rows.reduce((sum, row) => sum + (row.excluded ? 0 : row.finalTotal), 0)
         };
         this._reportKey = '';
@@ -4927,37 +4947,86 @@ class SalaryApp {
 
     async toggleReportHistory() {
         const panel = document.getElementById('payrollReportHistory');
-        if (!panel.hidden && this._reportKey) this.generateReport();
+        if (!panel.hidden) {
+            const wasLookingAtHistory = this._reportKey || this._reportDateFilter;
+            this._reportDateFilter = '';
+            document.getElementById('payrollReportDate').value = '';
+            if (wasLookingAtHistory) this.generateReport();
+        }
         panel.hidden = !panel.hidden;
         document.getElementById('togglePayrollHistory').setAttribute('aria-expanded', String(!panel.hidden));
         if (!panel.hidden) await this.loadReportHistory();
     }
 
     async loadReportHistory() {
+        const request = this._reportHistoryRequest = {};
         const status = document.getElementById('payrollHistoryStatus');
         const select = document.getElementById('payrollHistorySelect');
+        const date = document.getElementById('payrollReportDate');
+        const clear = document.getElementById('clearPayrollReportDate');
+        date.disabled = clear.disabled = select.disabled = true;
         status.textContent = '正在读取…';
         try {
             await this._payrollReady;
             const entries = await DBHelper.listReports(this.db);
+            if (request !== this._reportHistoryRequest) return;
             this._reportHistory = new Map(entries.map(({ key, value }) => [key, value]));
-            select.replaceChildren(new Option('本次对账单', ''));
-            entries.forEach(({ key, value }, index) => {
-                const when = new Date(value.savedAt).toLocaleString('zh-CN');
-                select.add(new Option(`${entries.length - index}. ${when} · ${formatNumber(value.total)} ARS`, key));
-            });
-            if (this._reportKey && !this._reportHistory.has(this._reportKey)) this.generateReport();
-            select.value = this._reportKey || '';
-            status.textContent = entries.length ? `共 ${entries.length} 张，最新在前` : '暂无历史对账单';
+            this.renderReportHistory();
         } catch (e) {
-            status.textContent = '无法读取历史对账单，请重试';
+            if (request !== this._reportHistoryRequest) return;
+            if (this._reportHistory) this.renderReportHistory();
+            status.textContent = '无法刷新历史对账单，请重试';
         }
+    }
+
+    setReportHistoryDate(date) {
+        if (!this._reportHistory) return;
+        this._reportDateFilter = date;
+        this.renderReportHistory(true);
+    }
+
+    renderReportHistory(chooseLatest = false) {
+        const date = this._reportDateFilter || '';
+        const dateInput = document.getElementById('payrollReportDate');
+        const select = document.getElementById('payrollHistorySelect');
+        const status = document.getElementById('payrollHistoryStatus');
+        const canShowCurrent = this.canShowCurrentReport();
+        const entries = [...this._reportHistory.entries()].filter(([, report]) =>
+            !date || (report.reportDate || this.reportCalendarDay(report.createdAt)) === date);
+        dateInput.value = date;
+        dateInput.disabled = false;
+        document.getElementById('clearPayrollReportDate').disabled = !date;
+        select.replaceChildren();
+        if (canShowCurrent) select.add(new Option('本次对账单', ''));
+        entries.forEach(([key, report], index) => {
+            const day = report.reportDate || this.reportCalendarDay(report.createdAt);
+            const saved = new Date(report.savedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+            select.add(new Option(`${entries.length - index}. ${day} · 存档 ${saved} · ${formatNumber(report.total)} ARS`, key));
+        });
+        if (!select.options.length) select.add(new Option('该日期无存档', ''));
+        select.disabled = !entries.length;
+        const firstKey = entries[0]?.[0] || '';
+        const matching = entries.some(([key]) => key === this._reportKey);
+        const next = chooseLatest ? (date ? firstKey : '') : (matching ? this._reportKey : (!canShowCurrent ? firstKey : ''));
+        select.value = next;
+        if (chooseLatest || !this._report || next !== (this._reportKey || '')) this.selectReport(next);
+        if (entries.length) status.textContent = `${date ? '该日期' : ''}共 ${entries.length} 张存档，最新在前`;
+        else status.textContent = date ? (canShowCurrent ? '今天暂无存档，显示本次对账单。' : '该日期没有保存过对账单，无法导出。') : '暂无历史对账单';
     }
 
     selectReport(key) {
         const saved = this._reportHistory?.get(key);
         if (!saved) {
-            this.generateReport();
+            if (this.canShowCurrentReport()) this.generateReport();
+            else {
+                this._report = null;
+                this._reportKey = '';
+                const hint = document.createElement('p');
+                hint.className = 'report-missing-date';
+                hint.textContent = `${this._reportDateFilter} 没有薪资对账单存档。`;
+                document.getElementById('reportContent').replaceChildren(hint);
+                this.updateReportActions();
+            }
             return;
         }
         this._report = saved;
@@ -5418,7 +5487,7 @@ class SalaryApp {
             c.classList.toggle('active', c.id === `tab-${tabName}`);
         });
 
-        if (tabName === 'report') {
+        if (tabName === 'report' && (!this._reportDateFilter || (!this._reportKey && this.canShowCurrentReport()))) {
             this.generateReport();
         }
         // 员工管理页签：之前在后台被改脏了，切过来时补一次渲染
