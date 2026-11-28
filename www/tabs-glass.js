@@ -4,6 +4,7 @@
   function setup(bar) {
     if (bar.__glass) return; bar.__glass = true;
     bar.style.position = 'relative';
+    var vertical = bar.hasAttribute('data-side-tabs');
     var ind = document.createElement('div');
     ind.className = 'glass-ind';
     bar.insertBefore(ind, bar.firstChild);
@@ -12,23 +13,28 @@
       var act = bar.querySelector('.tab.active');
       if (!act) { ind.style.opacity = 0; return; }
       var x = act.offsetLeft, w = act.offsetWidth, y = act.offsetTop, h = act.offsetHeight;
-      var prevX = parseFloat(ind.dataset.x || x), dist = Math.abs(x - prevX);
+      var pos = vertical ? y : x;
+      var prev = parseFloat(ind.dataset.axis || pos), dist = Math.abs(pos - prev);
       ind.style.opacity = 1;
       if (!animate || first) {
         ind.style.transition = 'none';
       } else {
         ind.style.transition = 'transform .5s cubic-bezier(.22,1.25,.36,1), width .5s cubic-bezier(.22,1.25,.36,1), height .3s';
         if (dist > 4) { // 移动时先拉伸再回弹，模拟液态
-          ind.animate([{ scale: '1 1' }, { scale: '1.12 .88', offset: .35 }, { scale: '1 1' }], { duration: 500, easing: 'ease-out' });
+          ind.animate([{ scale: '1 1' }, { scale: vertical ? '.88 1.12' : '1.12 .88', offset: .35 }, { scale: '1 1' }], { duration: 500, easing: 'ease-out' });
         }
       }
       ind.style.width = w + 'px'; ind.style.height = h + 'px';
       ind.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-      ind.dataset.x = x;
+      ind.dataset.axis = pos;
       first = false;
-      // 把选中标签滚到中间
-      var target = x - (bar.clientWidth - w) / 2;
-      if (bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: Math.max(0, target), behavior: animate ? 'smooth' : 'auto' });
+      // 空间不足时沿当前方向把选中项滚到中间。
+      var behavior = animate ? 'smooth' : 'auto';
+      if (vertical && bar.scrollHeight > bar.clientHeight) {
+        bar.scrollTo({ top: Math.max(0, y - (bar.clientHeight - h) / 2), behavior: behavior });
+      } else if (!vertical && bar.scrollWidth > bar.clientWidth) {
+        bar.scrollTo({ left: Math.max(0, x - (bar.clientWidth - w) / 2), behavior: behavior });
+      }
     }
     new MutationObserver(function () { move(true); }).observe(bar, { attributes: true, subtree: true, attributeFilter: ['class'] });
     window.addEventListener('resize', function () { move(false); });

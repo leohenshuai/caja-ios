@@ -12,8 +12,9 @@
 
     // 页签栏也固定在页头正下方，并用占位撑开原本的高度
     var t = document.querySelector('.tabs');
+    var side = t && t.hasAttribute('data-side-tabs');
     var tsp = null;
-    if (t) {
+    if (t && !side) {
       tsp = document.createElement('div');
       t.parentNode.insertBefore(tsp, t);
       t.style.cssText += ';position:fixed !important;left:0;right:0;z-index:999;box-sizing:border-box;' +
@@ -24,6 +25,7 @@
     function fit() {
       var hh = h.offsetHeight;
       sp.style.height = hh + 'px';
+      if (side) document.body.style.setProperty('--fixed-header-height', hh + 'px');
       if (t && tsp) {
         t.style.top = hh + 'px';
         tsp.style.height = t.offsetHeight + 'px';
