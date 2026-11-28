@@ -2213,7 +2213,8 @@
     <style>
         /* ===== 本页与 common.css 的差异覆盖（须置于 common.css 之后）：底部弹出式模态框 ===== */
         .modal { align-items: flex-end; }
-        #payrollPosterModal { align-items: center; padding: 0 12px; }
+        /* 预览必须盖过 fixheader.js 固定的页头 (1000) 和页签 (999)。 */
+        #payrollPosterModal { z-index: 1100; align-items: center; padding: 0 12px; }
         #payrollPosterModal .report-poster {
             width: 100%; max-width: 560px; box-sizing: border-box;
             height: 88vh; height: 88dvh; max-height: 88vh; max-height: 88dvh;
