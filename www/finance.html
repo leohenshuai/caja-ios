@@ -914,11 +914,14 @@
     .container { box-sizing: border-box; padding-right: calc(var(--finance-nav-width) + var(--finance-nav-edge) + 8px); }
     .tabs[data-side-tabs] {
         position: fixed !important; z-index: 160;
-        top: calc(var(--fixed-header-height, 66px) + 8px); right: var(--finance-nav-edge);
-        bottom: auto; width: var(--finance-nav-width); box-sizing: border-box;
-        max-height: max(44px, calc(100vh - var(--fixed-header-height, 66px) - 96px - env(safe-area-inset-bottom, 0px)));
-        max-height: max(44px, calc(100dvh - var(--fixed-header-height, 66px) - 96px - env(safe-area-inset-bottom, 0px)));
-        margin: 0; padding: 3px !important; border-radius: 17px;
+        --finance-rail-top: calc(var(--fixed-header-height, 66px) + 8px);
+        --finance-rail-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+        top: var(--finance-rail-top); right: var(--finance-nav-edge);
+        bottom: var(--finance-rail-bottom); width: var(--finance-nav-width); box-sizing: border-box;
+        height: max-content;
+        max-height: max(44px, calc(100vh - var(--finance-rail-top) - var(--finance-rail-bottom)));
+        max-height: max(44px, calc(100dvh - var(--finance-rail-top) - var(--finance-rail-bottom)));
+        margin: auto 0; padding: 3px !important; border-radius: 17px;
         flex-direction: column; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
         background: var(--finance-nav-surface); background: var(--finance-nav-glass);
         border: 1px solid var(--finance-nav-line);
