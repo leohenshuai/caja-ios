@@ -2214,25 +2214,42 @@
         /* ===== 本页与 common.css 的差异覆盖（须置于 common.css 之后）：底部弹出式模态框 ===== */
         .modal { align-items: flex-end; }
         /* 预览必须盖过 fixheader.js 固定的页头 (1000) 和页签 (999)。 */
-        #payrollPosterModal { z-index: 1100; align-items: center; padding: 0 12px; }
+        #payrollPosterModal { z-index: 1100; align-items: center; overflow: hidden; }
         #payrollPosterModal .report-poster {
-            width: 100%; max-width: 560px; box-sizing: border-box;
-            height: 88vh; height: 88dvh; max-height: 88vh; max-height: 88dvh;
-            margin: 0; padding: 14px; display: flex; flex-direction: column; gap: 10px;
-            overflow: hidden; background: #121d30;
-            -webkit-backdrop-filter: none; backdrop-filter: none;
+            --poster-edge-x: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+            --poster-edge-y: max(10px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+            width: min(1180px, calc(100vw - 2 * var(--poster-edge-x))); max-width: none;
+            height: calc(100vh - 2 * var(--poster-edge-y)); height: calc(100dvh - 2 * var(--poster-edge-y)); max-height: none;
+            flex: none; box-sizing: border-box; margin: 0; padding: 12px;
+            display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(118px, 22%, 170px); gap: 8px 12px;
+            overflow: hidden; background: #121d30; border-radius: 24px; border: 1px solid var(--border);
+        }
+        @media (orientation: portrait) {
+            /* 竖向容器内旋转预览；设备已横屏时不再旋转。 */
+            #payrollPosterModal .report-poster {
+                --poster-edge-x: max(10px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+                --poster-edge-y: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+                width: min(1180px, calc(100vh - 2 * var(--poster-edge-x)));
+                width: min(1180px, calc(100dvh - 2 * var(--poster-edge-x)));
+                height: calc(100vw - 2 * var(--poster-edge-y));
+                transform: rotate(90deg);
+            }
         }
         .report-poster [hidden] { display: none !important; }
-        .report-poster-head { display: flex; align-items: center; justify-content: space-between; }
+        .report-poster-head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
         .report-poster-head h2 { margin: 0; font-size: 16px; }
         .report-poster-head button { padding: 6px 9px; white-space: nowrap; }
-        .report-poster-scroll { flex: 1 1 auto; min-height: 100px; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; touch-action: pan-x pan-y; border-radius: 12px; background: #0a0f1f; }
+        .report-poster-scroll { min-width: 0; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; touch-action: pan-x pan-y; border-radius: 12px; background: #0a0f1f; }
+        .report-poster-stage { position: relative; display: grid; place-items: center; min-width: 100%; min-height: 100%; width: max-content; height: max-content; }
         .report-poster-scroll canvas { display: block; width: 100%; max-width: none; height: auto; }
-        .report-poster-pages, .report-poster-actions { display: flex; align-items: center; gap: 8px; }
-        .report-poster-pages span { flex: 1; text-align: center; color: var(--text-muted); font-size: 12px; }
-        .report-poster button { min-height: 40px; justify-content: center; }
+        .report-poster-side { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; gap: 8px; }
+        .report-poster-pages { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
+        .report-poster-pages span { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+        .report-poster-pages button { padding: 4px; font-size: 11px; white-space: nowrap; }
+        .report-poster button { min-height: 36px; justify-content: center; }
         .report-poster button:disabled { opacity: .45; }
-        .report-poster-actions button { flex: 1; }
+        .report-poster-actions { margin-top: auto; display: grid; gap: 7px; }
+        .report-poster-actions button { font-size: 13px; padding: 6px; white-space: nowrap; }
         .report-poster-note { color: var(--text-muted); font-size: 12px; line-height: 1.4; }
     </style>
 <link rel="stylesheet" href="./ios26.css">
@@ -2379,20 +2396,24 @@
 <!-- ===== 对账单海报预览 ===== -->
 <div class="modal" id="payrollPosterModal" role="dialog" aria-modal="true" aria-labelledby="payrollPosterTitle"
      onclick="if(event.target===this) app.closeReportPoster()" onkeydown="if(event.key==='Escape') app.closeReportPoster()">
-    <div class="modal-content report-poster">
+    <div class="report-poster">
         <div class="report-poster-head"><h2 id="payrollPosterTitle">薪资对账单 · 海报预览</h2>
             <button type="button" id="closePayrollPoster" onclick="app.closeReportPoster()">关闭</button>
         </div>
-        <div class="report-poster-scroll" id="payrollPosterScroll"><canvas id="payrollPosterCanvas" aria-label="薪资对账单海报"></canvas></div>
-        <div class="report-poster-pages" id="payrollPosterPages" hidden>
-            <button type="button" id="prevPayrollPoster" onclick="app.setReportPosterPage(app._reportPosterPage - 1)">上一页</button>
-            <span id="payrollPosterPageLabel" aria-live="polite"></span>
-            <button type="button" id="nextPayrollPoster" onclick="app.setReportPosterPage(app._reportPosterPage + 1)">下一页</button>
+        <div class="report-poster-scroll" id="payrollPosterScroll">
+            <div class="report-poster-stage"><canvas id="payrollPosterCanvas" aria-label="薪资对账单海报"></canvas></div>
         </div>
-        <div class="report-poster-note" id="payrollPosterNote" role="status">海报包含员工姓名和工资，请按需分享。</div>
-        <div class="report-poster-actions">
-            <button type="button" id="savePayrollPoster" class="primary" onclick="app.exportReportPoster(true)" hidden>保存到相册</button>
-            <button type="button" id="sharePayrollPoster" class="primary" onclick="app.exportReportPoster(false)">下载 JPG</button>
+        <div class="report-poster-side">
+            <div class="report-poster-pages" id="payrollPosterPages" hidden>
+                <button type="button" id="prevPayrollPoster" onclick="app.setReportPosterPage(app._reportPosterPage - 1)">上一页</button>
+                <span id="payrollPosterPageLabel" aria-live="polite"></span>
+                <button type="button" id="nextPayrollPoster" onclick="app.setReportPosterPage(app._reportPosterPage + 1)">下一页</button>
+            </div>
+            <div class="report-poster-note" id="payrollPosterNote" role="status">海报包含员工姓名和工资，请按需分享。</div>
+            <div class="report-poster-actions">
+                <button type="button" id="savePayrollPoster" class="primary" onclick="app.exportReportPoster(true)" hidden>保存到相册</button>
+                <button type="button" id="sharePayrollPoster" class="primary" onclick="app.exportReportPoster(false)">下载 JPG</button>
+            </div>
         </div>
     </div>
 </div>
@@ -5072,6 +5093,7 @@ class SalaryApp {
         document.getElementById('vk-keypad')?.classList.remove('vk-show');
         document.body.classList.remove('vk-open');
         document.getElementById('payrollPosterModal').classList.add('show');
+        this.fitReportPoster();
         setTimeout(() => {
             if (this._reportPoster) document.getElementById('closePayrollPoster').focus({ preventScroll: true });
         }, 0);
@@ -5085,16 +5107,25 @@ class SalaryApp {
         const get = id => document.getElementById(id);
         const canvas = get('payrollPosterCanvas');
         LedgerPoster.drawPayroll(canvas, report, page, getPayrollCycleText);
-        canvas.style.width = `${this._reportPosterScale * 100}%`;
         this._reportPosterPage = page;
         this._reportPosterPinch = null;
-        get('payrollPosterScroll').scrollTo(0, 0);
         get('payrollPosterPages').hidden = count === 1;
         get('prevPayrollPoster').disabled = page === 0;
         get('nextPayrollPoster').disabled = page === count - 1;
         get('payrollPosterPageLabel').textContent = `${page + 1} / ${count}`;
         const gestureHint = '双指放大或缩小，放大后可拖动。海报包含薪资信息，请按需分享。';
         get('payrollPosterNote').textContent = (count > 1 ? '每次导出当前页。' : '') + gestureHint;
+        this.fitReportPoster();
+        get('payrollPosterScroll').scrollTo(0, 0);
+    }
+
+    fitReportPoster() {
+        if (!this._reportPoster) return;
+        const scroll = document.getElementById('payrollPosterScroll');
+        const canvas = document.getElementById('payrollPosterCanvas');
+        if (!scroll.clientWidth || !scroll.clientHeight || !canvas.height) return;
+        const width = Math.min(scroll.clientWidth, scroll.clientHeight * canvas.width / canvas.height);
+        canvas.style.width = `${Math.floor(width) * this._reportPosterScale}px`;
     }
 
     bindReportPosterPinch() {
@@ -5113,31 +5144,38 @@ class SalaryApp {
             const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
             if (distance < 1) return;
             const rect = scroll.getBoundingClientRect();
-            const x = (a.clientX + b.clientX) / 2 - rect.left;
-            const y = (a.clientY + b.clientY) / 2 - rect.top;
+            const cx = (a.clientX + b.clientX) / 2, cy = (a.clientY + b.clientY) / 2;
+            const rotated = matchMedia('(orientation: portrait)').matches;
+            const x = rotated ? cy - rect.top : cx - rect.left;
+            const y = rotated ? rect.right - cx : cy - rect.top;
             if (!this._reportPosterPinch) {
                 const scale = this._reportPosterScale;
-                const bounds = canvas.getBoundingClientRect();
                 this._reportPosterPinch = {
                     distance, scale,
-                    x: clamp(scroll.scrollLeft + x, 0, bounds.width) / scale,
-                    y: clamp(scroll.scrollTop + y, 0, bounds.height) / scale
+                    x: clamp(scroll.scrollLeft + x - canvas.offsetLeft, 0, canvas.offsetWidth) / scale,
+                    y: clamp(scroll.scrollTop + y - canvas.offsetTop, 0, canvas.offsetHeight) / scale
                 };
                 return;
             }
-            // 把两指之间的海报内容留在两指中心，缩放只改变预览的 CSS 尺寸。
+            // 把两指中心映射到横屏画布，CSS 缩放不改变导出原图。
             const start = this._reportPosterPinch;
             const scale = clamp(start.scale * distance / start.distance, 1, 4);
             this._reportPosterScale = scale;
-            canvas.style.width = `${scale * 100}%`;
-            scroll.scrollLeft = start.x * scale - x;
-            scroll.scrollTop = start.y * scale - y;
+            this.fitReportPoster();
+            scroll.scrollLeft = canvas.offsetLeft + start.x * scale - x;
+            scroll.scrollTop = canvas.offsetTop + start.y * scale - y;
         };
         scroll.addEventListener('touchstart', pinch, { passive: false });
         scroll.addEventListener('touchmove', pinch, { passive: false });
         const end = () => { this._reportPosterPinch = null; };
         scroll.addEventListener('touchend', end);
         scroll.addEventListener('touchcancel', end);
+        const refit = () => { end(); this.fitReportPoster(); };
+        window.addEventListener('resize', refit);
+        if (typeof ResizeObserver !== 'undefined') {
+            this._reportPosterResizeObserver = new ResizeObserver(refit);
+            this._reportPosterResizeObserver.observe(scroll);
+        }
     }
 
     closeReportPoster() {
