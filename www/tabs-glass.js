@@ -8,21 +8,62 @@
     var ind = document.createElement('div');
     ind.className = 'glass-ind';
     bar.insertBefore(ind, bar.firstChild);
-    var first = true;
+    var first = true, verticalAnimation = null;
+    function moveVertical(x, y, w, h, animate) {
+      var transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
+      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var changed = +ind.dataset.axis !== y || +ind.dataset.cross !== x;
+      // 同一项反复写 class、字体就绪或定时复测，不应中断正在滑动的玻璃块。
+      if (!changed && ind.style.width === w + 'px' && ind.style.height === h + 'px' && !reduce) return;
+      var visible = ind.getBoundingClientRect();
+      var next = bar.querySelector('.tab.active').getBoundingClientRect();
+      if (verticalAnimation) { verticalAnimation.cancel(); verticalAnimation = null; }
+      ind.style.transition = 'none';
+      ind.style.width = w + 'px'; ind.style.height = h + 'px';
+      ind.style.transform = transform;
+      ind.dataset.axis = y;
+      ind.dataset.cross = x;
+      if (!first && changed && animate && !reduce && typeof ind.animate === 'function') {
+        var from = y + visible.top + visible.height / 2 - (next.top + next.height / 2);
+        var delta = y - from;
+        if (Math.abs(delta) > 2) {
+          var frame = function (at, sx, sy, offset) {
+            return { transform: 'translate3d(' + x + 'px,' + at + 'px,0) scale(' + sx + ',' + sy + ')', offset: offset };
+          };
+          verticalAnimation = ind.animate([
+            frame(from, 1, 1, 0),
+            frame(from + delta * .62, .88, 1.22, .36),
+            frame(y + Math.sign(delta) * Math.min(5, Math.abs(delta) * .07), 1.04, .94, .76),
+            frame(y, 1, 1, 1)
+          ], { duration: 460, easing: 'cubic-bezier(.22,.7,.32,1)' });
+          verticalAnimation.onfinish = function (event) {
+            if (verticalAnimation === event.target) verticalAnimation = null;
+          };
+        }
+      }
+      first = false;
+    }
     function move(animate) {
-      if (vertical && window.matchMedia('(prefers-reduced-motion: reduce)').matches) animate = false;
       var act = bar.querySelector('.tab.active');
       if (!act) { ind.style.opacity = 0; return; }
       var x = act.offsetLeft, w = act.offsetWidth, y = act.offsetTop, h = act.offsetHeight;
       var pos = vertical ? y : x;
-      var prev = parseFloat(ind.dataset.axis || pos), dist = Math.abs(pos - prev);
       ind.style.opacity = 1;
+      if (vertical) {
+        moveVertical(x, y, w, h, animate);
+        if (bar.scrollHeight > bar.clientHeight && (y < bar.scrollTop || y + h > bar.scrollTop + bar.clientHeight)) {
+          var smooth = animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          bar.scrollTo({ top: Math.max(0, y - (bar.clientHeight - h) / 2), behavior: smooth ? 'smooth' : 'auto' });
+        }
+        return;
+      }
+      var prev = parseFloat(ind.dataset.axis || pos), dist = Math.abs(pos - prev);
       if (!animate || first) {
         ind.style.transition = 'none';
       } else {
         ind.style.transition = 'transform .5s cubic-bezier(.22,1.25,.36,1), width .5s cubic-bezier(.22,1.25,.36,1), height .3s';
         if (dist > 4) { // 移动时先拉伸再回弹，模拟液态
-          ind.animate([{ scale: '1 1' }, { scale: vertical ? '.88 1.12' : '1.12 .88', offset: .35 }, { scale: '1 1' }], { duration: 500, easing: 'ease-out' });
+          ind.animate([{ scale: '1 1' }, { scale: '1.12 .88', offset: .35 }, { scale: '1 1' }], { duration: 500, easing: 'ease-out' });
         }
       }
       ind.style.width = w + 'px'; ind.style.height = h + 'px';
@@ -31,9 +72,7 @@
       first = false;
       // 空间不足时沿当前方向把选中项滚到中间。
       var behavior = animate ? 'smooth' : 'auto';
-      if (vertical && bar.scrollHeight > bar.clientHeight) {
-        bar.scrollTo({ top: Math.max(0, y - (bar.clientHeight - h) / 2), behavior: behavior });
-      } else if (!vertical && bar.scrollWidth > bar.clientWidth) {
+      if (bar.scrollWidth > bar.clientWidth) {
         bar.scrollTo({ left: Math.max(0, x - (bar.clientWidth - w) / 2), behavior: behavior });
       }
     }
