@@ -182,9 +182,9 @@
     groups.forEach(function (group) {
       group.countLabel = group.rows.length + ' 笔';
       var countWidth = p.wide(group.countLabel, 21, 600) + 24;
-      group.lines = p.wrap(group.cat, 23, W - PAD * 2 - 56 - countWidth, 700);
+      group.lines = p.wrap(group.cat, 29, W - PAD * 2 - 82 - countWidth, 800);
       group.total = group.rows.reduce(function (sum, row) { return sum + Number(row.item.amount || 0); }, 0);
-      group.height = 20 + group.lines.length * 30;
+      group.height = 26 + group.lines.length * 38;
       group.bodyHeight = 0;
       height += group.height;
       group.rows.forEach(function (row) {
@@ -277,10 +277,12 @@
       var ry = y + 24, sum = 0;
       details.groups.forEach(function (group, gi) {
         if (gi) p.line(PAD + 28, ry, W - PAD - 28, 'rgba(255,255,255,.14)');
+        p.card(PAD + 18, ry, W - PAD * 2 - 36, group.height - 8, 12, 'rgba(125,190,255,.09)');
+        p.card(PAD + 28, ry + 12, 4, group.height - 32, 2, A);
         group.lines.forEach(function (line, li) {
-          p.text(line, PAD + 28, ry + 28 + li * 30, 'rgba(148,163,184,.9)', 'left', 23, 700);
+          p.text(line, PAD + 46, ry + 34 + li * 38, '#d7eeff', 'left', 29, 800);
         });
-        p.text(group.countLabel, W - PAD - 28, ry + 28, 'rgba(148,163,184,.9)', 'right', 21, 600);
+        p.text(group.countLabel, W - PAD - 28, ry + 34, '#b7d4eb', 'right', 21, 700);
         ry += group.height;
         group.rows.forEach(function (row) {
           sum += row.item.amount;
@@ -353,7 +355,8 @@
     y += 16;
     p.line(PAD, y, W - PAD, 'rgba(255,255,255,.08)');
     y += 42;
-    p.text(spec.brand, PAD, y, 'rgba(148,163,184,.7)', 'left', 21, 700);
+    var brand = spec.brand + (window.CajaStores ? ' · ' + CajaStores.current.name : '');
+    p.text(p.clip(brand, 21, 530, 700), PAD, y, 'rgba(148,163,184,.7)', 'left', 21, 700);
     p.text(new Date().toLocaleString('zh-CN'), W - PAD, y, 'rgba(100,116,139,.75)', 'right', 20, 500);
     return canvas;
   }
@@ -501,7 +504,8 @@
       });
       y += group.height + rowGap;
     });
-    p.text('CAJA  /  薪资管理', margin, H - 38, muted, 'left', 17, 700);
+    var brand = 'CAJA / 薪资管理' + (window.CajaStores ? ' · ' + CajaStores.current.name : '');
+    p.text(p.clip(brand, 17, 350, 700), margin, H - 38, muted, 'left', 17, 700);
     p.text('核算时间  ' + time(report.createdAt) + (report.savedAt ? '   /   存档时间  ' + time(report.savedAt) : ''), width / 2, H - 38, muted, 'center', 17, 600);
     p.text('第 ' + (page + 1) + ' / ' + count + ' 页', width - margin, H - 38, muted, 'right', 17, 700);
   }
