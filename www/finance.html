@@ -886,9 +886,13 @@
         box-shadow: var(--finance-nav-rim), 0 5px 14px rgba(2,8,20,.23);
     }
     .header.finance-header {
-        display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 32%); align-items: center; gap: 14px;
+        display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(100px, 30%); align-items: center; gap: 10px;
         padding: calc(6px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px));
     }
+    .finance-header-emblem { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; height: 50px; pointer-events: none; }
+    .finance-header-emblem::before { content: ''; position: absolute; inset: 0 -8px; border-radius: 50%; background: radial-gradient(ellipse, rgba(110,185,245,.10), transparent 72%); }
+    .finance-header-emblem svg { width: 30px; height: 26px; fill: none; stroke: rgba(162,212,255,.68); stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
+    .finance-header-emblem span { color: rgba(178,208,238,.58); font-size: 8px; line-height: 11px; letter-spacing: 2.4px; padding-left: 2.4px; font-weight: 600; }
     .finance-title { min-width: 0; display: grid; gap: 3px; }
     .finance-header .finance-title h1 { margin: 0; padding: 0; display: block; white-space: nowrap; font-size: 16px; line-height: 22px; font-weight: 700; letter-spacing: .3px; }
     .finance-header-meta { min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 24px; }
@@ -911,6 +915,7 @@
     @media (max-width: 345px) {
         .header.finance-header { gap: 9px; padding-left: 12px; padding-right: 12px; grid-template-columns: minmax(0, 1fr) 100px; }
         .finance-header .finance-title h1 { font-size: 15px; }
+        .finance-header-emblem { display: none; }
         .finance-header-meta { gap: 7px; }
     }
     .finance-rail-dismiss { position: fixed; inset: 0; z-index: 159; background: transparent; }
@@ -987,6 +992,15 @@
             <div class="finance-store-slot" data-store-trigger-slot></div>
             <span id="globalStatus" class="status-badge status-not-started">未转结</span>
         </div>
+    </div>
+    <div class="finance-header-emblem" aria-hidden="true">
+        <svg viewBox="0 0 34 30" focusable="false">
+            <rect x="6" y="3" width="22" height="22" rx="5"/>
+            <path d="M4 9H2m2 10H2M30 9h2m-2 10h2M11 27v1m12-1v1" opacity=".45"/>
+            <circle cx="17" cy="14" r="5"/>
+            <path d="M17 11v6m-3-3h6m-3-8v3m-3-8v3" opacity=".65"/>
+        </svg>
+        <span>CAJA</span>
     </div>
     <div class="finance-nav-diff" aria-live="polite" aria-atomic="true">
         <span class="finance-nav-diff-label">总账差额 (c)</span>
