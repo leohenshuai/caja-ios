@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <script src="./store-scope.js?v=stores-2"></script>
-<script src="./stores-ui.js?v=3" defer></script>
+<script src="./stores-ui.js?v=finance-header-4" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#0f172a">
@@ -886,26 +886,32 @@
         box-shadow: var(--finance-nav-rim), 0 5px 14px rgba(2,8,20,.23);
     }
     .header.finance-header {
-        display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px;
-        padding: calc(3px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 3px max(12px, env(safe-area-inset-left, 0px));
+        display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 32%); align-items: center; gap: 14px;
+        padding: calc(6px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px));
     }
-    .finance-title { min-width: 0; display: flex; align-items: center; gap: 7px; }
-    .finance-header .finance-title h1 { display: block; white-space: nowrap; font-size: clamp(15px, 4.3vw, 18px); line-height: 1.2; letter-spacing: .1px; }
+    .finance-title { min-width: 0; display: grid; gap: 3px; }
+    .finance-header .finance-title h1 { margin: 0; padding: 0; display: block; white-space: nowrap; font-size: 16px; line-height: 22px; font-weight: 700; letter-spacing: .3px; }
+    .finance-header-meta { min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 24px; }
+    .finance-store-slot { min-width: 0; max-width: 57%; }
+    .finance-header .finance-store-slot .caja-store-badge {
+        position: static; margin: 0; padding: 0 3px 0 0 !important; min-width: 44px; min-height: 24px; max-width: 100%;
+        font-size: 12px; line-height: 24px; color: #d9e6f7;
+        border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important;
+    }
     .finance-header #globalStatus {
-        display: inline-flex; flex: none; align-items: center; gap: 4px;
-        padding: 3px 6px; border-radius: 6px; background: rgba(148,163,184,.09);
-        color: var(--text-muted); font-size: 10px; line-height: 1.2; white-space: nowrap;
+        display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 0;
+        border-radius: 0; background: transparent; color: var(--text-muted); font-size: 10px; line-height: 20px; white-space: nowrap;
     }
     .finance-header #globalStatus::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
-    .finance-header #globalStatus.status-cleared { color: var(--green); background: rgba(16,185,129,.10); }
-    .finance-nav-diff { width: clamp(100px, 30vw, 150px); min-width: 0; height: 44px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 2px; }
-    .finance-nav-diff-label { color: var(--text-muted); font-size: 10px; line-height: 1.2; white-space: nowrap; }
-    .finance-nav-diff-value { max-width: 100%; font-size: 20px; line-height: 1.15; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    @media (max-width: 380px) { .finance-title { flex-direction: column; align-items: flex-start; gap: 1px; } }
+    .finance-header #globalStatus.status-cleared { color: var(--green); background: transparent; }
+    .finance-nav-diff { min-width: 0; height: 50px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 3px; border-left: 1px solid rgba(190,217,248,.12); padding-left: 12px; }
+    .finance-nav-diff-label { color: var(--text-muted); font-size: 10px; line-height: 14px; white-space: nowrap; }
+    .finance-nav-diff-value { display: block; max-width: 100%; font-size: 24px; line-height: 28px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -.4px; }
     .finance-icon { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     @media (max-width: 345px) {
-        .finance-title { flex-direction: column; align-items: flex-start; gap: 1px; }
-        .finance-header #globalStatus { padding: 1px 5px; }
+        .header.finance-header { gap: 9px; padding-left: 12px; padding-right: 12px; grid-template-columns: minmax(0, 1fr) 100px; }
+        .finance-header .finance-title h1 { font-size: 15px; }
+        .finance-header-meta { gap: 7px; }
     }
     .finance-rail-dismiss { position: fixed; inset: 0; z-index: 159; background: transparent; }
     .tabs[data-side-tabs] {
@@ -977,7 +983,10 @@
 <div class="header finance-header">
     <div class="finance-title">
         <h1>财务联动系统</h1>
-        <span id="globalStatus" class="status-badge status-not-started">未转结</span>
+        <div class="finance-header-meta">
+            <div class="finance-store-slot" data-store-trigger-slot></div>
+            <span id="globalStatus" class="status-badge status-not-started">未转结</span>
+        </div>
     </div>
     <div class="finance-nav-diff" aria-live="polite" aria-atomic="true">
         <span class="finance-nav-diff-label">总账差额 (c)</span>
@@ -3145,9 +3154,11 @@ class FinanceApp {
         const text = Number.isFinite(value) ? String(value) : '—';
         if (el.textContent !== text) el.textContent = text;
         el.style.color = Number.isFinite(value) ? (value > 0 ? 'var(--red)' : 'var(--green)') : 'var(--text-muted)';
-        el.style.fontSize = '20px';
-        if (el.parentElement.clientWidth && el.scrollWidth > el.parentElement.clientWidth) {
-            el.style.fontSize = `${Math.max(10, 20 * el.parentElement.clientWidth / el.scrollWidth)}px`;
+        el.style.fontSize = '24px';
+        const parentStyle = getComputedStyle(el.parentElement);
+        const available = el.parentElement.clientWidth - parseFloat(parentStyle.paddingLeft) - parseFloat(parentStyle.paddingRight);
+        if (available > 0 && el.scrollWidth > available) {
+            el.style.fontSize = `${Math.max(10, 24 * available / el.scrollWidth)}px`;
         }
     }
     updateGlobalStatus() {

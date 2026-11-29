@@ -10,7 +10,7 @@
   const triggerName=document.createElement('span');triggerName.textContent=S.current.name;
   const arrow=document.createElement('span');arrow.className='caja-store-chevron';arrow.textContent='⌄';arrow.setAttribute('aria-hidden','true');trigger.append(triggerName,arrow);
   if(isHome){const bar=document.getElementById('statusBar');if(bar){bar.classList.add('has-store-switch');bar.append(trigger)}else document.querySelector('.header')?.append(trigger)}
-  else document.querySelector('.header h1, header h1, h1')?.append(trigger);
+  else (document.querySelector('[data-store-trigger-slot]')||document.querySelector('.header h1, header h1, h1'))?.append(trigger);
 
   const overlay=document.createElement('div');overlay.className='caja-store-overlay';overlay.hidden=true;
   const sheet=document.createElement('section');sheet.className='caja-store-sheet';sheet.setAttribute('role','dialog');sheet.setAttribute('aria-modal','true');sheet.setAttribute('aria-labelledby','caja-store-sheet-title');
