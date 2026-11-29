@@ -43,14 +43,14 @@
    create(name){const r=read();name=cleanName(name,r);const id='s_'+Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');r.stores.push({id,name});write(r);return id;},
    recoverIdentity(b){const id=b?.store?.id;if(b.backupType!=='management-suite-full-backup'||b.version!==1||!/^(default|s_[a-f0-9]{24})$/.test(id||'')||!b.systems)throw Error('不是带门店信息的总备份');const r=read();if(r.stores.some(s=>s.id===id))return id;const name=cleanName(b.store.name,r);r.stores.push({id,name});write(r);return id;},
    rename(id,name){const r=read(),s=r.stores.find(s=>s.id===id);if(!s)throw Error('门店不存在');s.name=cleanName(name,r,id);write(r);if(id===current.id)location.reload();},
-   switchTo(id){const r=read();if(id===current.id)return;if(busy())throw Error('请先关闭弹窗、收起键盘，并等待备份或目录选择完成，再切换门店');if(!r.stores.some(s=>s.id===id))throw Error('门店不存在');r.active=id;write(r);location.replace('index.html?store='+encodeURIComponent(id)+'&switch='+Date.now()+'#stores');},
+   switchTo(id){const r=read();if(id===current.id)return;if(busy())throw Error('请先关闭弹窗、收起键盘，并等待备份或目录选择完成，再切换门店');if(!r.stores.some(s=>s.id===id))throw Error('门店不存在');r.active=id;write(r);location.replace('index.html?store='+encodeURIComponent(id)+'&switch='+Date.now());},
    backupIdentity:()=>({id:current.id,name:current.name}),
    checkBackup(b){if(!b||typeof b!=='object')throw Error('备份格式无效');if(b.store?.id&&b.store.id!==current.id)throw Error('这份备份属于「'+(b.store.name||b.store.id)+'」，请先切换至对应门店');if(!b.store&&current.id!=='default')throw Error('旧备份没有门店标记，只能在默认门店恢复，防止串账');}
   };
   const translatedEvents = new WeakSet();
   window.addEventListener('storage',event=>{
    if (translatedEvents.has(event)) return;
-   if(event.key===REGISTRY){const r=read();if(r.active!==current.id||r.stores.find(s=>s.id===current.id)?.name!==current.name)location.replace('index.html?store='+encodeURIComponent(r.active)+'&switch='+Date.now()+'#stores');else window.dispatchEvent(new Event('caja-stores-changed'));return;}
+   if(event.key===REGISTRY){const r=read();if(r.active!==current.id||r.stores.find(s=>s.id===current.id)?.name!==current.name)location.replace('index.html?store='+encodeURIComponent(r.active)+'&switch='+Date.now());else window.dispatchEvent(new Event('caja-stores-changed'));return;}
    // 原生 storage 事件隐藏其它门店，并向业务层提供逻辑键名。
    if(event.key!==null){event.stopImmediatePropagation();if(belongs(event.key)){const localEvent=new StorageEvent('storage',{key:prefix?event.key.slice(prefix.length):event.key,oldValue:event.oldValue,newValue:event.newValue,url:event.url});translatedEvents.add(localEvent);window.dispatchEvent(localEvent);}}
   },true);
