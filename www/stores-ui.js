@@ -3,7 +3,7 @@
  'use strict';
  function init(){
   const S=window.CajaStores;if(!S)return;
-  const css=document.createElement('link');css.rel='stylesheet';css.href='./stores.css?v=3';document.head.appendChild(css);
+  const css=document.createElement('link');css.rel='stylesheet';css.href='./stores.css?v=4';document.head.appendChild(css);
   const isHome=location.pathname.endsWith('/index.html')||location.pathname.endsWith('/');
   const trigger=document.createElement('button');trigger.type='button';trigger.className=isHome?'caja-store-trigger':'caja-store-badge';
   trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-label','切换门店，当前：'+S.current.name);trigger.setAttribute('aria-expanded','false');trigger.title='当前门店：'+S.current.name+'，点击切换';
@@ -12,7 +12,9 @@
   if(isHome){const bar=document.getElementById('statusBar');if(bar){bar.classList.add('has-store-switch');bar.append(trigger)}else document.querySelector('.header')?.append(trigger)}
   else (document.querySelector('[data-store-trigger-slot]')||document.querySelector('.header h1, header h1, h1'))?.append(trigger);
 
-  const overlay=document.createElement('div');overlay.className='caja-store-overlay';overlay.hidden=true;
+  const topLayer = typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototype.showModal === 'function';
+  const overlay=document.createElement(topLayer?'dialog':'div');overlay.className='caja-store-overlay';overlay.hidden=true;
+  if(topLayer)overlay.setAttribute('aria-labelledby','caja-store-sheet-title');
   const sheet=document.createElement('section');sheet.className='caja-store-sheet';sheet.setAttribute('role','dialog');sheet.setAttribute('aria-modal','true');sheet.setAttribute('aria-labelledby','caja-store-sheet-title');
   const head=document.createElement('div');head.className='caja-store-sheet-head';
   const title=document.createElement('h2');title.id='caja-store-sheet-title';title.textContent='切换门店';
@@ -27,7 +29,7 @@
   const status=document.createElement('p');status.className='caja-store-sheet-status';status.setAttribute('role','status');
   const recover=document.createElement('input');recover.type='file';recover.accept='.json,application/json';recover.hidden=true;
   let focusBefore=null;
-  function hide(){overlay.hidden=true;document.body.classList.remove('caja-store-modal-open');trigger.setAttribute('aria-expanded','false');if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});}
+  function hide(){if(topLayer&&overlay.open)overlay.close();overlay.hidden=true;document.body.classList.remove('caja-store-modal-open');trigger.setAttribute('aria-expanded','false');if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});}
   function switchStore(id){
    if(id===S.current.id){hide();return;}
    const store=S.list().find(s=>s.id===id);if(!store)return;
@@ -44,8 +46,9 @@
    const check=document.createElement('span');check.className='caja-store-check';check.textContent=s.id===S.current.id?'✓':'›';check.setAttribute('aria-hidden','true');
    item.append(icon,name,check);item.onclick=()=>switchStore(s.id);list.append(item);
   });}
-  function show(){focusBefore=document.activeElement;render();status.textContent='';management.hidden=true;more.setAttribute('aria-expanded','false');overlay.hidden=false;document.body.classList.add('caja-store-modal-open');trigger.setAttribute('aria-expanded','true');close.focus({preventScroll:true});}
+  function show(){focusBefore=document.activeElement;render();status.textContent='';management.hidden=true;more.setAttribute('aria-expanded','false');overlay.hidden=false;if(topLayer&&!overlay.open)overlay.showModal();document.body.classList.add('caja-store-modal-open');trigger.setAttribute('aria-expanded','true');close.focus({preventScroll:true});}
   trigger.onclick=show;close.onclick=hide;overlay.onclick=e=>{if(e.target===overlay)hide()};
+  overlay.addEventListener('cancel',e=>{e.preventDefault();hide()});
   overlay.onkeydown=e=>{
    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hide()}
    if(e.key==='Tab'){const buttons=[...sheet.querySelectorAll('button:not(:disabled)')].filter(b=>!b.closest('[hidden]'));const first=buttons[0],last=buttons[buttons.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}
