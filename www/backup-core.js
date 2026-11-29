@@ -67,6 +67,7 @@
     var ls = readLS();
     var b = {
       backupType: 'management-suite-full-backup', version: 1, exportedAt: new Date().toISOString(), reason: reason || 'manual',
+      store: window.CajaStores?.backupIdentity(),
       systems: {
         finance: { databases: SYSTEMS.finance.map(function (n) { return dumps[n]; }) },
         splitter: { persistentData: null, note: '大数拆分器不保存持久数据' },
@@ -89,6 +90,7 @@
   BK.validate = async function (text) {
     var b; try { b = JSON.parse(text); } catch (e) { throw new Error('文件不是有效的 JSON'); }
     if (!b || b.backupType !== 'management-suite-full-backup' || Number(b.version) !== 1) throw new Error('这不是本套件导出的总备份文件');
+    window.CajaStores?.checkBackup(b);
     var need = ['finance', 'splitter', 'inventory', 'payroll', 'arrival'];
     if (!b.systems || !need.every(function (k) { return k in b.systems; })) throw new Error('备份缺少系统数据');
     if (b.integrity && b.integrity.sha256) {

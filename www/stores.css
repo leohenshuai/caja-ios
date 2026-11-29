@@ -1,0 +1,10 @@
+.caja-stores { border:1px solid rgba(148,163,184,.28); border-radius:18px; padding:16px; margin-bottom:18px; background:rgba(20,34,56,.86); color:#f1f5f9; }
+.caja-store-heading { display:flex; align-items:center; gap:12px; }
+.caja-store-heading label { flex:none; font-size:14px; font-weight:700; }
+.caja-store-heading select { flex:1; min-width:0; min-height:44px; font-size:16px; padding:8px; color:#f1f5f9; background:#1e293b; border:1px solid rgba(148,163,184,.3); border-radius:10px; }
+.caja-stores p { margin:10px 0; font-size:12px; color:#b4c0d3; line-height:1.7; }
+.caja-store-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.caja-store-actions button { min-height:44px; padding:8px 14px; color:#e0f2fe; background:rgba(56,189,248,.12); border:1px solid rgba(56,189,248,.28); font-size:13px; }
+.header h1:has(.caja-store-badge) { position:relative; }
+.caja-store-badge { display:inline-block; max-width:88px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; margin-left:5px; padding:3px 5px; border-radius:5px; border:1px solid rgba(125,211,252,.25); background:rgba(56,189,248,.10); font:500 9px/1.3 -apple-system, sans-serif; text-decoration:none; color:#a5dff5; white-space:nowrap; }
+@media(max-width:600px){ .header h1:has(.caja-store-badge) { padding-bottom:14px; } .caja-store-badge { position:absolute; bottom:0; left:0; margin-left:0; max-width:100%; } }

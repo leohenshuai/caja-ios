@@ -3,7 +3,9 @@
   'use strict';
   var H = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.native;
   var pending = {}, seq = 0;
+  var pageId = Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(16)).join('');
   var NB = window.NativeBridge = { available: !!H };
+  NB.hasPendingStoreOperations = function () { return Object.values(pending).some(function (p) { return /^(backup|watch)/.test(p.op); }); };
 
   window.__nativeReply = function (id, res) {
     var cb = pending[id]; if (!cb) return;
@@ -12,9 +14,9 @@
   NB.call = function (op, payload, timeoutMs) {
     if (!H) return Promise.resolve({ ok: false, error: 'no-native' });
     return new Promise(function (resolve) {
-      var id = 'n' + (++seq) + '_' + Date.now();
-      pending[id] = { resolve: resolve, t: setTimeout(function () { delete pending[id]; resolve({ ok: false, error: 'timeout' }); }, timeoutMs || 15000) };
-      try { H.postMessage({ id: id, op: op, payload: payload || {} }); }
+      var id = 'n' + pageId + '_' + (++seq) + '_' + Date.now();
+      pending[id] = { op: op, resolve: resolve, t: setTimeout(function () { delete pending[id]; resolve({ ok: false, error: 'timeout' }); }, timeoutMs || 15000) };
+      try { H.postMessage({ id: id, op: op, payload: Object.assign({}, payload || {}, { storeId: window.CajaStores?.current.id || 'default' }) }); }
       catch (e) { delete pending[id]; resolve({ ok: false, error: String(e) }); }
     });
   };

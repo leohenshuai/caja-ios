@@ -150,6 +150,15 @@ final class VC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard m.name == "native", let d = m.body as? [String: Any],
               let id = d["id"] as? String, let op = d["op"] as? String else { return }
         let p = d["payload"] as? [String: Any] ?? [:]
+        // Business requests must carry the immutable page scope; never fall back to another store.
+        let scopedOps: Set<String> = ["backupWrite", "backupList", "backupRead", "backupDelete", "backupShare", "watchPick", "watchLocal", "watchInfo", "watchClear", "watchScan"]
+        let storeId = validatedStoreId(p["storeId"])
+        if scopedOps.contains(op) || p["storeId"] != nil {
+            guard let scope = storeId else { return reply(id, ["ok": false, "error": "invalid storeId"]) }
+            if let pending = watchPickRequest, pending.storeId != scope {
+                return reply(id, ["ok": false, "error": "watch picker busy in another store"])
+            }
+        }
         switch op {
         // 触觉/提示音/播报是"发完即忘":不再回调 JS(每次回调都是一次 evaluateJavaScript,连按键盘时会堵主线程);
         // 声音与播报放到独立串行队列,不占主线程。
@@ -171,22 +180,26 @@ final class VC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         case "clipboardRead": reply(id, ["ok": true, "text": UIPasteboard.general.string ?? ""])
         case "shareFile": shareFile(id, p)
         case "savePosterToPhotos": savePosterToPhotos(id, p)
-        case "backupWrite": backupWrite(id, p)
-        case "backupList": backupList(id)
-        case "backupRead": backupRead(id, p)
-        case "backupDelete": backupDelete(id, p)
-        case "backupShare": backupShare(id, p)
-        case "watchPick": watchPick(id)
+        case "backupWrite": backupWrite(id, p, storeId: storeId!)
+        case "backupList": backupList(id, storeId: storeId!)
+        case "backupRead": backupRead(id, p, storeId: storeId!)
+        case "backupDelete": backupDelete(id, p, storeId: storeId!)
+        case "backupShare": backupShare(id, p, storeId: storeId!)
+        case "watchPick": watchPick(id, storeId: storeId!)
         case "watchLocal":
-            UserDefaults.standard.removeObject(forKey: "watchBookmark")
-            UserDefaults.standard.set(true, forKey: "watchLocal"); UserDefaults.standard.set("Caja/资金到账导入", forKey: "watchName")
-            _ = localWatchDir
-            reply(id, ["ok": true, "name": "Caja/资金到账导入"])
-        case "watchInfo": reply(id, ["ok": true, "name": UserDefaults.standard.string(forKey: "watchName") ?? ""])
+            let scope = storeId!
+            guard watchPickRequest == nil else { return reply(id, ["ok": false, "error": "watch picker busy"]) }
+            let name = scope == "default" ? "Caja/资金到账导入" : "Caja/资金到账导入/\(scope)"
+            UserDefaults.standard.removeObject(forKey: watchKey("watchBookmark", scope))
+            UserDefaults.standard.set(true, forKey: watchKey("watchLocal", scope)); UserDefaults.standard.set(name, forKey: watchKey("watchName", scope))
+            _ = localWatchDir(scope)
+            reply(id, ["ok": true, "name": name])
+        case "watchInfo": reply(id, ["ok": true, "name": UserDefaults.standard.string(forKey: watchKey("watchName", storeId!)) ?? ""])
         case "watchClear":
-            UserDefaults.standard.removeObject(forKey: "watchBookmark"); UserDefaults.standard.removeObject(forKey: "watchName"); UserDefaults.standard.removeObject(forKey: "watchLocal")
+            guard watchPickRequest == nil else { return reply(id, ["ok": false, "error": "watch picker busy"]) }
+            for key in ["watchBookmark", "watchName", "watchLocal"] { UserDefaults.standard.removeObject(forKey: watchKey(key, storeId!)) }
             reply(id, ["ok": true])
-        case "watchScan": watchScan(id, last: p["last"] as? String ?? "")
+        case "watchScan": watchScan(id, last: p["last"] as? String ?? "", storeId: storeId!)
         case "checkUpdate": lastCheck = .distantPast; checkUpdate(force: true, replyId: id)
         case "appInfo":
             reply(id, ["ok": true, "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
@@ -416,21 +429,35 @@ final class VC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     // ---- 监控文件夹(资金到账自动导入):选一次文件夹,保存安全书签;打开页面/回前台时读取其中最新的 json/csv ----
-    var localWatchDir: URL {
-        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("资金到账导入")
+    func validatedStoreId(_ value: Any?) -> String? {
+        guard let id = value as? String else { return nil }
+        if id == "default" { return id }
+        guard id.hasPrefix("s_"), id.count > 2,
+              id.dropFirst(2).allSatisfy({ "0123456789abcdefABCDEF".contains($0) }) else { return nil }
+        return id
+    }
+    func watchKey(_ key: String, _ storeId: String) -> String {
+        return storeId == "default" ? key : "\(storeId).\(key)"
+    }
+    func localWatchDir(_ storeId: String) -> URL {
+        var d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("资金到账导入")
+        if storeId != "default" { d.appendPathComponent(storeId, isDirectory: true) }
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
-    var watchPickId: String?
-    func watchPick(_ id: String) {
+    // Capture both request id and store before presenting; a second picker cannot replace them.
+    var watchPickRequest: (id: String, storeId: String)?
+    func watchPick(_ id: String, storeId: String) {
+        guard watchPickRequest == nil else { return reply(id, ["ok": false, "error": "watch picker busy"]) }
         // 旧式初始化(.open 模式)对「原地打开文件夹」更稳:返回的文件夹自带安全作用域权限
         let pk = UIDocumentPickerViewController(documentTypes: ["public.folder"], in: .open)
         pk.delegate = self; pk.allowsMultipleSelection = false
-        watchPickId = id
+        watchPickRequest = (id: id, storeId: storeId)
         (presentedViewController ?? self).present(pk, animated: true)
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let id = watchPickId else { return }; watchPickId = nil
+        guard let request = watchPickRequest else { return }; watchPickRequest = nil
+        let id = request.id, storeId = request.storeId
         guard let u = urls.first else { return reply(id, ["ok": false, "error": "cancel"]) }
         let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
         var bmData: Data?; var why = ""
@@ -441,27 +468,39 @@ final class VC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             catch let e2 { why += " / \(e2.localizedDescription)" }
         }
         guard let bm = bmData else { return reply(id, ["ok": false, "error": "bookmark", "detail": "access=\(ok) \(why)"]) }
-        UserDefaults.standard.set(bm, forKey: "watchBookmark"); UserDefaults.standard.removeObject(forKey: "watchLocal")
-        UserDefaults.standard.set(u.lastPathComponent, forKey: "watchName")
+        UserDefaults.standard.set(bm, forKey: watchKey("watchBookmark", storeId)); UserDefaults.standard.removeObject(forKey: watchKey("watchLocal", storeId))
+        UserDefaults.standard.set(u.lastPathComponent, forKey: watchKey("watchName", storeId))
         reply(id, ["ok": true, "name": u.lastPathComponent])
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        if let id = watchPickId { watchPickId = nil; reply(id, ["ok": false, "error": "cancel"]) }
+        if let request = watchPickRequest { watchPickRequest = nil; reply(request.id, ["ok": false, "error": "cancel"]) }
     }
-    func watchScan(_ id: String, last: String) {
+    func watchScan(_ id: String, last: String, storeId: String) {
+        // Resolve configuration before dispatch so later requests cannot redirect this scan.
+        let local = UserDefaults.standard.bool(forKey: watchKey("watchLocal", storeId))
+        let bookmarkKey = watchKey("watchBookmark", storeId)
+        let bookmark = UserDefaults.standard.data(forKey: bookmarkKey)
+        let localDir = local ? localWatchDir(storeId) : nil
         DispatchQueue.global(qos: .userInitiated).async {
             let dir: URL
             var ok = false
-            if UserDefaults.standard.bool(forKey: "watchLocal") {
-                dir = self.localWatchDir
+            if let localDir = localDir {
+                dir = localDir
             } else {
-                guard let bm = UserDefaults.standard.data(forKey: "watchBookmark") else { return self.reply(id, ["ok": false, "error": "none"]) }
+                guard let bm = bookmark else { return self.reply(id, ["ok": false, "error": "none"]) }
                 var stale = false
                 guard let d = try? URL(resolvingBookmarkData: bm, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else {
                     return self.reply(id, ["ok": false, "error": "resolve"]) }
                 dir = d
                 ok = dir.startAccessingSecurityScopedResource()
-                if stale, let nb = try? dir.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) { UserDefaults.standard.set(nb, forKey: "watchBookmark") }
+                if stale, let nb = try? dir.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+                    DispatchQueue.main.async {
+                        // Do not resurrect a bookmark cleared/replaced while the scan was running.
+                        if UserDefaults.standard.data(forKey: bookmarkKey) == bm {
+                            UserDefaults.standard.set(nb, forKey: bookmarkKey)
+                        }
+                    }
+                }
             }
             defer { if ok { dir.stopAccessingSecurityScopedResource() } }
             let fm = FileManager.default
@@ -552,17 +591,19 @@ final class VC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     // ---- 备份保险箱 ----
-    var backupDir: URL {
-        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Backups")
+    func backupDir(_ storeId: String) -> URL {
+        var d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Backups")
+        if storeId != "default" { d.appendPathComponent(storeId, isDirectory: true) }
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
     func safeName(_ s: String) -> String? {
-        let n = s.replacingOccurrences(of: "/", with: "")
-        return (n.isEmpty || n.hasPrefix(".") || !n.hasSuffix(".json")) ? nil : n
+        guard !s.contains("/"), !s.contains("\\"), !s.contains("\0") else { return nil }
+        return (s.isEmpty || s.hasPrefix(".") || !s.hasSuffix(".json")) ? nil : s
     }
-    func backupWrite(_ id: String, _ p: [String: Any]) {
-        guard let kind = p["kind"] as? String, let text = p["text"] as? String, let data = text.data(using: .utf8) else {
+    func backupWrite(_ id: String, _ p: [String: Any], storeId: String) {
+        let backupDir = self.backupDir(storeId)
+        guard let kind = p["kind"] as? String, ["auto", "manual", "snapshot"].contains(kind), let text = p["text"] as? String, let data = text.data(using: .utf8) else {
             return reply(id, ["ok": false, "error": "bad args"]) }
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"; f.locale = Locale(identifier: "en_US_POSIX")
         let name = "\(kind)_\(f.string(from: Date())).json"
@@ -580,7 +621,8 @@ final class VC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
         reply(id, ["ok": true, "name": name, "size": data.count])
     }
-    func backupList(_ id: String) {
+    func backupList(_ id: String, storeId: String) {
+        let backupDir = self.backupDir(storeId)
         let fm = FileManager.default
         let files = (try? fm.contentsOfDirectory(atPath: backupDir.path)) ?? []
         var out: [[String: Any]] = []
@@ -592,22 +634,29 @@ final class VC: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         out.sort { ($0["mtime"] as? Double ?? 0) > ($1["mtime"] as? Double ?? 0) }
         reply(id, ["ok": true, "files": out])
     }
-    func backupRead(_ id: String, _ p: [String: Any]) {
+    func backupRead(_ id: String, _ p: [String: Any], storeId: String) {
+        let backupDir = self.backupDir(storeId)
         guard let n = (p["name"] as? String).flatMap(safeName),
               let t = try? String(contentsOf: backupDir.appendingPathComponent(n), encoding: .utf8) else {
             return reply(id, ["ok": false, "error": "读取失败"]) }
         reply(id, ["ok": true, "text": t])
     }
-    func backupDelete(_ id: String, _ p: [String: Any]) {
+    func backupDelete(_ id: String, _ p: [String: Any], storeId: String) {
+        let backupDir = self.backupDir(storeId)
         guard let n = (p["name"] as? String).flatMap(safeName) else { return reply(id, ["ok": false, "error": "bad name"]) }
         try? FileManager.default.removeItem(at: backupDir.appendingPathComponent(n)); reply(id, ["ok": true])
     }
-    func backupShare(_ id: String, _ p: [String: Any]) {
+    func backupShare(_ id: String, _ p: [String: Any], storeId: String) {
+        let backupDir = self.backupDir(storeId)
         guard let n = (p["name"] as? String).flatMap(safeName) else { return reply(id, ["ok": false, "error": "bad name"]) }
         present(share: [backupDir.appendingPathComponent(n)]); reply(id, ["ok": true])
     }
 
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // Keep the originating page/store alive until the directory picker completes.
+        if watchPickRequest != nil, a.targetFrame == nil || a.targetFrame?.isMainFrame == true {
+            decisionHandler(.cancel); return
+        }
         if let u = a.request.url, u.scheme == "app" || u.scheme == "about" || u.scheme == "blob" || u.scheme == "data" {
             decisionHandler(.allow)
         } else if let u = a.request.url {
