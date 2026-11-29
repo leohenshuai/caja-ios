@@ -896,11 +896,10 @@
     }
     .finance-header #globalStatus::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
     .finance-header #globalStatus.status-cleared { color: var(--green); background: rgba(16,185,129,.10); }
-    .finance-nav-decor { width: clamp(60px, 24vw, 106px); height: 44px; display: grid; place-items: center; pointer-events: none; }
-    .finance-nav-decor svg { display: block; width: 100%; fill: none; }
-    .finance-decor-grid { stroke: rgba(188,218,255,.15); stroke-dasharray: 2 4; }
-    .finance-decor-line { stroke: rgba(128,206,255,.57); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-    .finance-nav-decor circle { fill: #a9dcff; }
+    .finance-nav-diff { width: clamp(100px, 30vw, 150px); min-width: 0; height: 44px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 2px; }
+    .finance-nav-diff-label { color: var(--text-muted); font-size: 10px; line-height: 1.2; white-space: nowrap; }
+    .finance-nav-diff-value { max-width: 100%; font-size: 20px; line-height: 1.15; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    @media (max-width: 380px) { .finance-title { flex-direction: column; align-items: flex-start; gap: 1px; } }
     .finance-icon { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     @media (max-width: 345px) {
         .finance-title { flex-direction: column; align-items: flex-start; gap: 1px; }
@@ -978,12 +977,9 @@
         <h1>财务联动系统</h1>
         <span id="globalStatus" class="status-badge status-not-started">未转结</span>
     </div>
-    <div class="finance-nav-decor" aria-hidden="true">
-        <svg viewBox="0 0 100 28" focusable="false">
-            <path class="finance-decor-grid" d="M1 24H99M1 14H99M1 4H99"/>
-            <path class="finance-decor-line" d="M2 23 18 19 32 21 47 12 61 15 77 7 96 5"/>
-            <circle cx="96" cy="5" r="2.4"/>
-        </svg>
+    <div class="finance-nav-diff" aria-live="polite" aria-atomic="true">
+        <span class="finance-nav-diff-label">总账差额 (c)</span>
+        <strong class="finance-nav-diff-value" id="financeNavDiff">—</strong>
     </div>
 </div>
 
@@ -1999,6 +1995,7 @@ class FinanceApp {
         } catch (e) {}
     }
     async saveToStorage({ silent = false } = {}) {
+        this.refreshHeaderDiff();
         if (!this.db) return false;
         try {
             const updatedAt = Date.now();
@@ -3139,7 +3136,20 @@ class FinanceApp {
         const cajaMgr = new FinanceProjects.CajaStatusManager(this.data, CASH_FACES);
         const result = cajaMgr.runAutoDetection(); if (result.triggered) { this.data.all_cajas_cleared = true; this.showToast(result.message, 'success'); this.updateGlobalStatus(); this.saveToStorage(); }
     }
+    refreshHeaderDiff() {
+        const el = $('financeNavDiff');
+        if (!el) return;
+        const value = Math.round(Calc.getReportValues(this.data, this.cajaHistory).diffC);
+        const text = Number.isFinite(value) ? String(value) : '—';
+        if (el.textContent !== text) el.textContent = text;
+        el.style.color = Number.isFinite(value) ? (value > 0 ? 'var(--red)' : 'var(--green)') : 'var(--text-muted)';
+        el.style.fontSize = '20px';
+        if (el.parentElement.clientWidth && el.scrollWidth > el.parentElement.clientWidth) {
+            el.style.fontSize = `${Math.max(10, 20 * el.parentElement.clientWidth / el.scrollWidth)}px`;
+        }
+    }
     updateGlobalStatus() {
+        this.refreshHeaderDiff();
         const isNotCarried = this.isNotCarriedOver(); const el = $('globalStatus'); el.textContent = isNotCarried ? '未转结' : '已转结'; el.className = isNotCarried ? 'status-badge status-recording' : 'status-badge status-cleared';
         const btn = $('btnMarkCleared'); btn.textContent = this.data.all_cajas_cleared ? '✓ 已清点' : '✓ 标记已清点'; btn.className = this.data.all_cajas_cleared ? 'success' : 'primary';
         this.refreshCajaGrandTotal();
