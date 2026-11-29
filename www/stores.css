@@ -1,6 +1,6 @@
 /* 店名胶囊 + 底部切店弹层；不占首页内容区。 */
 .status-bar.has-store-switch { justify-content:flex-start; padding:5px 16px; min-height:44px; box-sizing:border-box; }
-.caja-store-trigger { margin-left:auto; max-width:53%; min-height:34px; display:inline-flex; align-items:center; gap:8px; padding:5px 12px !important; border:1px solid rgba(166,207,255,.22) !important; background:linear-gradient(150deg,rgba(153,201,255,.15),rgba(153,201,255,.04)) !important; color:#dff0ff; font-size:12px; box-shadow:inset 0 1px 0 rgba(230,245,255,.15) !important; }
+.caja-store-trigger { margin-left:auto; max-width:53%; min-height:34px; display:inline-flex; align-items:center; gap:8px; padding:5px 10px !important; border:0 !important; background:rgba(230,237,248,.06) !important; color:#e7edf7; font-size:13px; font-weight:600; box-shadow:none !important; }
 .caja-store-trigger > span:first-child, .caja-store-badge > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .caja-store-chevron { color:#a0b9cf; flex:none; }
 .header h1:has(.caja-store-badge) { position:relative; }
@@ -8,22 +8,27 @@
 @media(max-width:600px){.header h1:has(.caja-store-badge){padding-bottom:25px}.header .caja-store-badge{position:absolute;bottom:0;left:0;margin-left:0;max-width:100%}}
 body.caja-store-modal-open { overflow:hidden !important; }
 .caja-store-overlay[hidden] { display:none !important; }
-.caja-store-overlay { position:fixed; inset:0; z-index:12000; display:flex; justify-content:center; align-items:flex-end; padding-top:max(20px,env(safe-area-inset-top,0px)); box-sizing:border-box; background:rgba(2,6,18,.55); overscroll-behavior:contain; }
-.caja-store-sheet { width:100%; max-width:560px; max-height:82vh; max-height:82dvh; box-sizing:border-box; display:flex; flex-direction:column; padding:10px 16px max(16px,env(safe-area-inset-bottom,0px)); border-radius:26px 26px 0 0; background:linear-gradient(155deg,#25334a,#141f32); color:#f1f5f9; border:1px solid rgba(188,215,250,.22); box-shadow:0 -10px 40px rgba(0,0,0,.24); text-align:left; overflow:hidden; }
-.caja-store-grab { width:34px; height:4px; border-radius:4px; background:#71829a; align-self:center; margin-bottom:7px; flex:none; }
+.caja-store-overlay { position:fixed; inset:0; z-index:12000; display:flex; justify-content:center; align-items:flex-end; padding:max(20px,env(safe-area-inset-top,0px)) 12px max(12px,env(safe-area-inset-bottom,0px)); box-sizing:border-box; background:rgba(2,6,18,.48); overscroll-behavior:contain; }
+.caja-store-sheet { width:100%; max-width:420px; max-height:82vh; max-height:82dvh; box-sizing:border-box; display:flex; flex-direction:column; padding:14px 16px 12px; border-radius:26px; background:#1b2330; color:#f1f5f9; border:1px solid rgba(215,230,248,.16); box-shadow:0 18px 60px rgba(0,0,0,.38),inset 0 1px 0 rgba(245,250,255,.06); text-align:left; overflow-y:auto; overscroll-behavior:contain; }
 .caja-store-sheet-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex:none; }
-.caja-store-sheet-head h2 { margin:0; font-size:19px; color:#f1f5f9; background:none; }
-.caja-store-sheet .caja-store-close { min-width:54px; min-height:44px; padding:6px 10px; font-size:14px; color:#7dd3fc; background:rgba(125,211,252,.08); border:0; box-shadow:none; }
-.caja-store-hint { color:#a9bad0; font-size:12px; margin:4px 0 13px; line-height:1.5; flex:none; }
-.caja-store-list { overflow:auto; min-height:0; overscroll-behavior:contain; border-radius:15px; border:1px solid rgba(148,177,213,.16); background:rgba(6,16,32,.25); }
-.caja-store-sheet .caja-store-option { width:100%; min-height:58px; display:flex; align-items:center; gap:11px; padding:8px 12px; border:0; border-radius:0 !important; background:transparent; box-shadow:none; color:#e2edf9; font-size:15px; text-align:left; }
-.caja-store-sheet .caja-store-option + .caja-store-option { border-top:1px solid rgba(148,177,213,.12); }
-.caja-store-sheet .caja-store-option[aria-pressed=true] { background:rgba(103,190,255,.10); color:#c8eeff; }
-.caja-store-initial { flex:none; width:32px; height:32px; border-radius:10px; display:grid; place-items:center; background:rgba(125,180,245,.14); color:#a7d9fc; font-size:16px; }
-.caja-store-option-name { flex:1; min-width:0; overflow-wrap:anywhere; }
-.caja-store-check { flex:none; font-size:19px; color:#7dd3fc; }
-.caja-store-sheet-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; flex:none; }
-.caja-store-sheet-actions button { min-height:44px; padding:7px 10px; background:transparent; border:0; box-shadow:none; color:#c4d8ec; font-size:12px; }
-.caja-store-sheet-actions button:first-child { color:#7dd3fc; }
+.caja-store-sheet-head h2 { margin:0; font-size:20px; letter-spacing:.2px; color:#f1f5f9; background:none; }
+.caja-store-controls { display:flex; align-items:center; gap:2px; }
+.caja-store-sheet :is(.caja-store-close,.caja-store-more) { width:44px; min-width:44px; height:44px; padding:0; display:grid; place-items:center; font-size:25px; line-height:1; font-weight:400; color:#aebdce; background:none; border:0; box-shadow:none; border-radius:12px !important; }
+.caja-store-sheet :is(.caja-store-close,.caja-store-more):active { background:rgba(255,255,255,.07); }
+.caja-store-hint { color:#8f9fb3; font-size:12px; margin:0 0 16px; line-height:1.5; flex:none; }
+.caja-store-list { overflow:auto; max-height:44vh; min-height:64px; flex:none; overscroll-behavior:contain; border-radius:15px; }
+.caja-store-sheet .caja-store-option { width:100%; min-height:68px; display:flex; align-items:center; gap:12px; padding:9px 12px; border:0; border-radius:14px !important; background:transparent; box-shadow:none; color:#e2edf9; font-size:15px; text-align:left; }
+.caja-store-sheet .caja-store-option + .caja-store-option { margin-top:4px; }
+.caja-store-sheet .caja-store-option[aria-pressed=true] { background:#283343; color:#f5f9ff; box-shadow:inset 0 0 0 1px rgba(220,235,255,.08); }
+.caja-store-initial { flex:none; width:38px; height:38px; border-radius:12px; display:grid; place-items:center; background:#354358; color:#dce9fa; font-size:17px; font-weight:700; }
+.caja-store-option-name { flex:1; min-width:0; display:grid; gap:3px; overflow-wrap:anywhere; font-weight:600; }
+.caja-store-option-name small { font-size:11px; font-weight:400; color:#95a6bc; }
+.caja-store-check { flex:none; font-size:19px; color:#86c2f5; }
+.caja-store-sheet-actions { display:grid; margin-top:12px; padding-top:7px; border-top:1px solid rgba(205,224,249,.09); flex:none; }
+.caja-store-sheet-actions button { min-height:46px; padding:7px 12px; display:flex; justify-content:flex-start; background:transparent; border:0; border-radius:12px !important; box-shadow:none; color:#cce5fa; font-size:14px; }
+.caja-store-management[hidden] { display:none !important; }
+.caja-store-management { display:grid; border-radius:13px; margin:4px 0 8px; background:#141c29; flex:none; }
+.caja-store-management button { width:100%; min-height:44px; padding:9px 12px; justify-content:flex-start; text-align:left; font-size:13px; color:#c4d0e0; background:transparent; border:0; border-radius:0 !important; box-shadow:none; }
+.caja-store-management button + button { border-top:1px solid rgba(205,224,249,.07); }
 .caja-store-sheet-status { margin:4px 0 0; color:#a5dff5; font-size:12px; line-height:1.5; flex:none; }
 .caja-store-sheet-status:empty { display:none; }
