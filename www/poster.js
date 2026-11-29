@@ -151,6 +151,9 @@
   // 只组织显示：分类按首次出现排序，组内保持原顺序，不修改或合并账目。
   function detailLayout(p, list) {
     var groups = [], byCat = new Map(), amountW = 0;
+    var hasCanuelas = list.some(function (it) {
+      return /[（(]\s*ca(?:n|ñ)uelas\s*[）)]/i.test(String(it.note || '').normalize('NFC'));
+    });
     list.forEach(function (it, i) {
       var cat = it.cat || '未分类';
       var note = String(it.note || '');
@@ -158,7 +161,7 @@
       var canuelas = marker.test(note.normalize('NFC'));
       var key = JSON.stringify([canuelas, cat]), group = byCat.get(key);
       if (!group) {
-        group = { cat: canuelas ? 'Cañuelas · ' + cat : 'Roque perez · ' + cat, canuelas: canuelas, rows: [] };
+        group = { cat: canuelas ? 'Cañuelas · ' + cat : (hasCanuelas ? 'Roque perez · ' : '') + cat, canuelas: canuelas, rows: [] };
         byCat.set(key, group); groups.push(group);
       }
       var displayNote = canuelas ? note.normalize('NFC').replace(/[（(]\s*ca(?:n|ñ)uelas\s*[）)]/gi, '').trim() : note;
