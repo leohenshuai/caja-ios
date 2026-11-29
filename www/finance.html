@@ -9,6 +9,7 @@
 <script src="./keepawake.js" defer></script>
 <script src="./tabs-glass.js?v=finance-side-spring-2" defer></script>
 <script src="./fixheader.js?v=finance-side-1" defer></script>
+<script src="./finance-rail.js?v=1" defer></script>
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -905,9 +906,12 @@
         .finance-title { flex-direction: column; align-items: flex-start; gap: 1px; }
         .finance-header #globalStatus { padding: 1px 5px; }
     }
-    .container { box-sizing: border-box; padding-right: calc(var(--finance-nav-width) + var(--finance-nav-edge) + 8px); }
+    .finance-rail-dismiss { position: fixed; inset: 0; z-index: 159; background: transparent; }
     .tabs[data-side-tabs] {
         position: fixed !important; z-index: 160;
+        transform: translateX(calc(100% + var(--finance-nav-edge) + 16px));
+        opacity: 0; visibility: hidden; pointer-events: none;
+        transition: transform .32s cubic-bezier(.22,.78,.28,1), opacity .22s ease, visibility 0s linear .32s;
         --finance-rail-top: calc(var(--fixed-header-height, 66px) + 8px);
         --finance-rail-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
         top: var(--finance-rail-top); right: var(--finance-nav-edge);
@@ -922,6 +926,7 @@
         box-shadow: var(--finance-nav-rim), 0 6px 16px rgba(2,8,20,.27);
         -webkit-backdrop-filter: blur(10px) saturate(135%); backdrop-filter: blur(10px) saturate(135%);
     }
+    body.finance-rail-open .tabs[data-side-tabs] { transform: none; opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
     .finance-rail-tools {
         position: relative; display: grid; gap: 2px; flex: none; width: 100%; box-sizing: border-box;
         border-top: 1px solid var(--finance-nav-line); margin-top: 3px; padding-top: 3px;
@@ -952,7 +957,8 @@
         }
     }
     @media (prefers-reduced-motion: reduce) {
-        .tabs[data-side-tabs] button { transition: none !important; transform: none !important; }
+        .tabs[data-side-tabs], .tabs[data-side-tabs] button { transition: none !important; }
+        .tabs[data-side-tabs] button { transform: none !important; }
     }
     /* 内容实际变窄时，网格轨道不能以旧的固定最小宽度撑开。 */
     .container .caja-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
@@ -983,7 +989,8 @@
 
 <div class="container">
 
-    <nav class="tabs" data-side-tabs aria-label="财务导航">
+    <div class="finance-rail-dismiss" hidden aria-hidden="true"></div>
+    <nav class="tabs" data-side-tabs aria-label="财务导航" aria-hidden="true" inert>
         <button type="button" class="tab active" onclick="app.switchTab('caja')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 10a4 4 0 0 0 4-4m14 4a4 4 0 0 1-4-4M3 14a4 4 0 0 1 4 4m14-4a4 4 0 0 0-4 4"/><circle cx="12" cy="12" r="2.5"/></svg><span>Caja清点</span></button>
         <button type="button" class="tab" onclick="app.switchTab('settle')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 9h16M9 13h.01M15 13h.01M9 17h.01M15 17h.01" stroke-width="2"/></svg><span>结算分配</span></button>
         <button type="button" class="tab" onclick="app.switchTab('base')"><svg class="finance-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M8 16v-4m5 4V7m5 9V4"/></svg><span>基础账目</span></button>
