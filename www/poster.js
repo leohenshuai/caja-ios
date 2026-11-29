@@ -167,7 +167,7 @@
       var displayNote = canuelas ? note.normalize('NFC').replace(/[（(]\s*ca(?:n|ñ)uelas\s*[）)]/gi, '').trim() : note;
       var amount = '-' + fmt(it.amount);
       amountW = Math.max(amountW, p.wide(amount, 30, 800));
-      group.rows.push({ item: it, note: displayNote, index: group.rows.length + 1, amount: amount });
+      group.rows.push({ item: it, note: displayNote.trim() ? displayNote : cat, index: group.rows.length + 1, amount: amount });
     });
     // 普通记录在前，Cañuelas 单独列在后面；组内保留原时间顺序。
     groups.sort(function (a, b) { return Number(a.canuelas) - Number(b.canuelas); });
@@ -188,7 +188,7 @@
       group.bodyHeight = 0;
       height += group.height;
       group.rows.forEach(function (row) {
-        row.lines = p.wrap(row.note || '（无备注）', 30, noteW, 700);
+        row.lines = p.wrap(row.note, 30, noteW, 700);
         row.stacked = stacked;
         row.amountSize = stacked ? Math.min(30, 30 * contentW / amountW) : 30;
         row.height = Math.max(70, 24 + row.lines.length * 40 + (stacked ? 40 : 0));
