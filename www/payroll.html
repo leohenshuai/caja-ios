@@ -2667,9 +2667,9 @@ const STAFF_INIT_CONFIG = [
     { name: "Agustin", requiredDays: 6, rateMin: 3500, rateMax: 4500 },
 ];
 
-const FIELD_NAMES = ["本周时薪", "工时", "扣除"];
-const FIELD_MAP = { "本周时薪": 0, "工时": 1, "扣除": 2 };
-const FIELD_KEYS = ["weeklyRate", "hours", "penalty"];
+const FIELD_NAMES = ["本周时薪", "工时", "扣除", "额外工资"];
+const FIELD_MAP = { "本周时薪": 0, "工时": 1, "扣除": 2, "额外工资": 3, "额外": 3, "奖金": 3 };
+const FIELD_KEYS = ["weeklyRate", "hours", "penalty", "bonus"];
 
 // 安全计算表达式 - 递归下降解析器
 function safeCalc(expr) {
@@ -2853,6 +2853,7 @@ function getInitData() {
             weeklyRate: s.rateMax,
             hours: 0,
             penalty: 0,
+            bonus: 0,
             requiredDays: s.requiredDays
         };
         data.payrollCycles[s.name] = 1;
@@ -2876,9 +2877,10 @@ class SalaryCalculator {
         const weeklyRate = record.weeklyRate ?? record.rateMax ?? 0;
         const hours = record.hours || 0;
         const penalty = record.penalty || 0;
+        const bonus = record.bonus || 0;
         const gross = weeklyRate * hours;
-        const final = formatWage(gross - penalty + extractedWage);
-        return { weeklyRate, hours, penalty, gross, final, extractedWage };
+        const final = formatWage(gross - penalty + bonus + extractedWage);
+        return { weeklyRate, hours, penalty, bonus, gross, final, extractedWage };
     }
 
     static calculateTotal(staffData, excludedSet, data) {
@@ -2922,7 +2924,7 @@ function validateImportData(data) {
             if (record.length < 4 || record.length > 6) return false;
             if (!record.every(v => typeof v === 'number' && v >= 0 && Number.isFinite(v))) return false;
         } else if (record && typeof record === 'object') {
-            const nums = [record.rateMin, record.rateMax, record.weeklyRate, record.hours, record.penalty, record.requiredDays];
+            const nums = [record.rateMin, record.rateMax, record.weeklyRate, record.hours, record.penalty, record.bonus, record.requiredDays];
             if (!nums.every(v => v === undefined || (typeof v === 'number' && v >= 0 && Number.isFinite(v)))) return false;
         } else {
             return false;
@@ -3012,6 +3014,7 @@ function migrateData(data) {
                 weeklyRate: rate,
                 hours: typeof record[1] === 'number' ? record[1] : 0,
                 penalty: typeof record[3] === 'number' ? record[3] : 0,
+                bonus: 0,
                 requiredDays: 6
             };
         } else if (record && typeof record === 'object') {
@@ -3024,6 +3027,7 @@ function migrateData(data) {
                 weeklyRate: typeof record.weeklyRate === 'number' ? record.weeklyRate : rateMax,
                 hours: typeof record.hours === 'number' ? record.hours : 0,
                 penalty: typeof record.penalty === 'number' ? record.penalty : 0,
+                bonus: typeof record.bonus === 'number' ? record.bonus : 0,
                 requiredDays: normalizeRequiredDays(record.requiredDays),
                 shiftSchedule: record.shiftSchedule && typeof record.shiftSchedule === 'object' ? record.shiftSchedule : null
             };
@@ -3318,7 +3322,8 @@ class SalaryApp {
             formulaSpan.className = 'staff-row-formula';
             const extractedTag = calc.extractedWage > 0 ? `+提取${formatNumber(calc.extractedWage)}` : '';
             const penaltyTag = calc.penalty > 0 ? ` -${formatNumber(calc.penalty)}` : '';
-            formulaSpan.textContent = `${formatNumber(calc.weeklyRate, 0)} × ${formatNumber(calc.hours, 1)}h${penaltyTag}${extractedTag}`;
+            const bonusTag = calc.bonus > 0 ? ` +额外${formatNumber(calc.bonus)}` : '';
+            formulaSpan.textContent = `${formatNumber(calc.weeklyRate, 0)} × ${formatNumber(calc.hours, 1)}h${penaltyTag}${bonusTag}${extractedTag}`;
 
             const salarySpan = document.createElement('span');
             salarySpan.className = 'staff-row-salary';
@@ -3475,8 +3480,8 @@ class SalaryApp {
         html += `<button class="reset-btn" onclick="app.resetSingleStaff('${name}')" title="重置该员工的工时、扣除为0">🔄 重置数据</button>`;
         html += `</div>`;
 
-        const fieldLabels = ['本周时薪 (ARS/h)', '工资总工时 (h)', '扣除 (ARS)'];
-        const fieldPlaceholders = ['', '', ''];  // 空placeholder，不显示0
+        const fieldLabels = ['本周时薪 (ARS/h)', '工资总工时 (h)', '扣除 (ARS)', '额外工资 (ARS)'];
+        const fieldPlaceholders = ['', '', '', ''];
         html += `<div class="field-grid">`;
         fieldLabels.forEach((label, fIdx) => {
             html += `<div class="field-input">`;
@@ -3492,18 +3497,20 @@ class SalaryApp {
             } else if (fIdx === 1) {
                 const isCustomHours = !!(this.data.manualHoursFlags && this.data.manualHoursFlags[name]);
                 displayVal = (typeof record.hours === 'number') ? (isCustomHours ? record.hours : roundHours(record.hours)) : '';
-            } else {
+            } else if (fIdx === 2) {
                 displayVal = record.penalty || '';
+            } else {
+                displayVal = record.bonus || '';
             }
             html += `<input type="text" id="field-${idx}-${fIdx}" value="${displayVal}" placeholder="${fieldPlaceholders[fIdx]}" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" onchange="app.updateField('${name}', ${fIdx}, this.value)"${fIdx === 1 ? ` onfocus="app.onHoursFocus('${name}', this)"` : ''}>`;
             html += `</div>`;
         });
-        // 第4格：出勤要求信息卡（点击可自定义出勤/迟到要求），补齐 2×2 网格
-        html += `<div class="field-input" style="cursor:pointer;" onclick="app.openAttendModal('${name}')" title="点击修改出勤与迟到要求">`;
+        html += `</div>`;
+        // 出勤要求独立成横向信息卡，工资四字段保持整齐的 2×2 网格。
+        html += `<div class="field-input" style="cursor:pointer;margin-top:10px;" onclick="app.openAttendModal('${name}')" title="点击修改出勤与迟到要求">`;
         html += `<label>出勤要求 ✏️</label>`;
         html += `<div class="field-info-value">工作满 ${requiredDays} 天 · 可休 ${restHalfDays} 半天</div>`;
         html += `<div class="field-info-sub">迟到 ≤${lateMax} 次 · 满${lateGrace}分钟计1次</div>`;
-        html += `</div>`;
         html += `</div>`;
 
         // 考勤定价条：左侧考勤小结，右侧按考勤定价按钮
@@ -3511,11 +3518,12 @@ class SalaryApp {
 
         const storedDisplay = stored > 0 ? ` | 已储存: ${formatNumber(stored)} ARS` : '';
         const extractedDisplay = calc.extractedWage > 0 ? ` | 📤提取: ${formatNumber(calc.extractedWage)} ARS` : '';
-        const penaltyDetail = calc.penalty > 0 ? ` -${formatNumber(calc.penalty)}` : ' +0';
+        const penaltyDetail = calc.penalty > 0 ? ` -${formatNumber(calc.penalty)}` : ' -0';
+        const bonusDetail = calc.bonus > 0 ? ` +${formatNumber(calc.bonus)}额外` : ' +0额外';
         html += `<div class="salary-display">`;
         html += `<div class="salary-label">实发工资 (财务取整后)</div>`;
         html += `<div class="salary-value" id="salary-${idx}">${formatNumber(calc.final)}</div>`;
-        html += `<div class="salary-detail">${formatNumber(calc.weeklyRate, 0)} × ${formatNumber(calc.hours, 1)}h${penaltyDetail}${extractedDisplay} = ${formatNumber(calc.gross - calc.penalty + calc.extractedWage)}${storedDisplay}</div>`;
+        html += `<div class="salary-detail">${formatNumber(calc.weeklyRate, 0)} × ${formatNumber(calc.hours, 1)}h${penaltyDetail}${bonusDetail}${extractedDisplay} = ${formatNumber(calc.gross - calc.penalty + calc.bonus + calc.extractedWage)}${storedDisplay}</div>`;
         html += `</div>`;
 
         if (stored > 0) {
@@ -3695,9 +3703,9 @@ class SalaryApp {
     }
 
     resetSingleStaff(name) {
-        this.customConfirm(`确定要重置 ${name} 的数据吗？\n\n将清空：工时、扣除、提取工资\n将取消：已结算状态\n保留：时薪区间、储存工资、工时录入模板\n\n⚠️ 此操作不可撤销。`, () => {
+        this.customConfirm(`确定要重置 ${name} 的数据吗？\n\n将清空：工时、扣除、额外工资、提取工资\n将取消：已结算状态\n保留：时薪区间、储存工资、工时录入模板\n\n⚠️ 此操作不可撤销。`, () => {
             const record = this.data.staff[name];
-            this.data.staff[name] = { ...record, weeklyRate: record.rateMax, hours: 0, penalty: 0 };
+            this.data.staff[name] = { ...record, weeklyRate: record.rateMax, hours: 0, penalty: 0, bonus: 0 };
             if (this.data.manualHoursFlags) delete this.data.manualHoursFlags[name];
             if (this.data.extractedWage) this.data.extractedWage[name] = 0;
             if (this.data.restNotified) this.data.restNotified[name] = true;
@@ -4014,7 +4022,8 @@ class SalaryApp {
             if (formulaEl) {
                 const extractedTag = calc.extractedWage > 0 ? `+提取${formatNumber(calc.extractedWage)}` : '';
                 const penaltyTag = calc.penalty > 0 ? ` -${formatNumber(calc.penalty)}` : '';
-                formulaEl.textContent = `${formatNumber(calc.weeklyRate, 0)} × ${formatNumber(calc.hours, 1)}h${penaltyTag}${extractedTag}`;
+                const bonusTag = calc.bonus > 0 ? ` +额外${formatNumber(calc.bonus)}` : '';
+                formulaEl.textContent = `${formatNumber(calc.weeklyRate, 0)} × ${formatNumber(calc.hours, 1)}h${penaltyTag}${bonusTag}${extractedTag}`;
             }
         }
 
@@ -4072,6 +4081,8 @@ class SalaryApp {
             }
             const penaltyInput = document.getElementById(`field-${idx}-2`);
             if (penaltyInput) penaltyInput.value = record.penalty || '';
+            const bonusInput = document.getElementById(`field-${idx}-3`);
+            if (bonusInput) bonusInput.value = record.bonus || '';
 
             const content = document.getElementById(`staff-content-${idx}`);
             if (content) {
@@ -4079,8 +4090,9 @@ class SalaryApp {
                 if (detailEl) {
                     const storedDisplay = stored > 0 ? ` | 已储存: ${formatNumber(stored)} ARS` : '';
                     const extractedDisplay = calc.extractedWage > 0 ? ` | 📤提取: ${formatNumber(calc.extractedWage)} ARS` : '';
-                    const penaltyDetail = calc.penalty > 0 ? ` -${formatNumber(calc.penalty)}` : ' +0';
-                    detailEl.textContent = `${formatNumber(calc.weeklyRate, 0)} × ${formatNumber(calc.hours, 1)}h${penaltyDetail}${extractedDisplay} = ${formatNumber(calc.gross - calc.penalty + calc.extractedWage)}${storedDisplay}`;
+                    const penaltyDetail = calc.penalty > 0 ? ` -${formatNumber(calc.penalty)}` : ' -0';
+                    const bonusDetail = calc.bonus > 0 ? ` +${formatNumber(calc.bonus)}额外` : ' +0额外';
+                    detailEl.textContent = `${formatNumber(calc.weeklyRate, 0)} × ${formatNumber(calc.hours, 1)}h${penaltyDetail}${bonusDetail}${extractedDisplay} = ${formatNumber(calc.gross - calc.penalty + calc.bonus + calc.extractedWage)}${storedDisplay}`;
                 }
             }
         }
@@ -4294,6 +4306,7 @@ class SalaryApp {
         this.data.storedWage[name] = currentStored + calc.final;
         record.hours = 0;
         record.penalty = 0;
+        record.bonus = 0;
         record.weeklyRate = record.rateMax;
         this.editedStaff.add(name);
         this.showToast(`${name} 已储存工资 ${formatNumber(calc.final)} ARS（累计储存: ${formatNumber(this.data.storedWage[name])} ARS）`, 'success');
@@ -4451,6 +4464,15 @@ class SalaryApp {
                 metaDiv.appendChild(penaltyBadge);
             }
 
+            const bonus = (this.data.staff[name] && this.data.staff[name].bonus) || 0;
+            if (bonus > 0) {
+                const bonusBadge = document.createElement('span');
+                bonusBadge.className = 'meta-badge';
+                bonusBadge.style.cssText = 'border-color:var(--green);color:var(--green);background:rgba(16,185,129,.10);';
+                bonusBadge.textContent = `额外: +${formatNumber(bonus)}`;
+                metaDiv.appendChild(bonusBadge);
+            }
+
             infoDiv.appendChild(nameRow);
             infoDiv.appendChild(metaDiv);
 
@@ -4531,6 +4553,7 @@ class SalaryApp {
             weeklyRate: rateMax,
             hours: 0,
             penalty: 0,
+            bonus: 0,
             requiredDays: requiredDays
         };
         if (!this.data.timesheet) this.data.timesheet = {};
@@ -5007,7 +5030,8 @@ class SalaryApp {
                 requiredDays: Number.isFinite(previous.requiredDays) ? previous.requiredDays : 6,
                 weeklyRate: row.rate,
                 hours: row.hours,
-                penalty: row.penalty
+                penalty: row.penalty,
+                bonus: row.bonus || 0
             };
             restored.timesheet[row.name] = {};
             restored.restNotified[row.name] = current.restNotified?.[row.name] ?? true;
@@ -5039,11 +5063,11 @@ class SalaryApp {
             const penalty = record.penalty || 0;
             const extracted = this.data.extractedWage?.[name] || 0;
             return {
-                name, rate, hours, penalty, extracted,
+                name, rate, hours, penalty, bonus: record.bonus || 0, extracted,
                 cycle: this.data.payrollCycles?.[name] || 1,
                 stored: this.data.storedWage?.[name] || 0,
                 excluded: this.excludedStaff.has(name),
-                finalTotal: formatWage(rate * hours - penalty + extracted)
+                finalTotal: formatWage(rate * hours - penalty + (record.bonus || 0) + extracted)
             };
         });
         const now = new Date();
@@ -5477,7 +5501,7 @@ class SalaryApp {
 
         const thead = document.createElement('thead');
         const headerRow = document.createElement('tr');
-        ['姓名', '本周时薪', '工时', '扣除', '实发'].forEach(text => {
+        ['姓名', '本周时薪', '工时', '扣除', '额外', '实发'].forEach(text => {
             const th = document.createElement('th');
             th.textContent = text;
             headerRow.appendChild(th);
@@ -5488,7 +5512,7 @@ class SalaryApp {
         const tbody = document.createElement('tbody');
         let excludedReportCount = 0;
 
-        report.rows.forEach(({ name, rate, hours, penalty, extracted, cycle, stored, excluded: isExcluded, finalTotal }, idx) => {
+        report.rows.forEach(({ name, rate, hours, penalty, bonus = 0, extracted, cycle, stored, excluded: isExcluded, finalTotal }, idx) => {
             if (isExcluded) excludedReportCount++;
 
             const row = document.createElement('tr');
@@ -5512,6 +5536,10 @@ class SalaryApp {
             adjCell.textContent = penalty > 0 ? `-${formatNumber(penalty)}` : '0';
             adjCell.style.color = isExcluded ? 'var(--text-muted)' : (penalty > 0 ? 'var(--red)' : 'var(--text)');
 
+            const bonusCell = document.createElement('td');
+            bonusCell.textContent = bonus > 0 ? `+${formatNumber(bonus)}` : '0';
+            bonusCell.style.color = isExcluded ? 'var(--text-muted)' : (bonus > 0 ? 'var(--green)' : 'var(--text)');
+
             const finalCell = document.createElement('td');
             finalCell.textContent = formatNumber(finalTotal);
             finalCell.style.color = isExcluded ? 'var(--text-muted)' : 'var(--cyan)';
@@ -5522,6 +5550,7 @@ class SalaryApp {
             row.appendChild(rateCell);
             row.appendChild(hoursCell);
             row.appendChild(adjCell);
+            row.appendChild(bonusCell);
             row.appendChild(finalCell);
             tbody.appendChild(row);
         });
@@ -5530,7 +5559,7 @@ class SalaryApp {
         totalRow.className = 'report-total-row';
 
         const totalLabelCell = document.createElement('td');
-        totalLabelCell.colSpan = 4;
+        totalLabelCell.colSpan = 5;
         totalLabelCell.textContent = '剩余未发 (ARS)';
 
         const totalValueCell = document.createElement('td');
@@ -5576,7 +5605,7 @@ class SalaryApp {
         const fieldName = rest.substring(0, eqIdx).trim();
         const fieldIdx = FIELD_MAP[fieldName];
         if (fieldIdx === undefined) {
-            this.showToast(`未知字段: ${fieldName}，支持: 本周时薪/工时/扣除`, 'error');
+            this.showToast(`未知字段: ${fieldName}，支持: 本周时薪/工时/扣除/额外工资`, 'error');
             document.getElementById('quickCmd').value = '';
             return true;
         }
@@ -5644,7 +5673,7 @@ class SalaryApp {
             const fieldName = leftParts.slice(1).join(' ');
             fieldIdx = FIELD_MAP[fieldName];
             if (fieldIdx === undefined) {
-                this.showToast(`未知字段: ${fieldName}，支持: 本周时薪/工时/扣除`, 'error');
+                this.showToast(`未知字段: ${fieldName}，支持: 本周时薪/工时/扣除/额外工资`, 'error');
                 document.getElementById('quickCmd').value = '';
                 return true;
             }
@@ -5752,10 +5781,10 @@ class SalaryApp {
     }
 
     resetAll() {
-        this.customConfirm('确定要重置所有数据吗？\n\n员工信息将保留，仅清空工时、扣除数据，\n工时录入面板数据也将恢复为默认值，\n所有员工的已结算状态将被取消。\n下一次保存对账单会创建一份新单。\n\n⚠️ 注意：已储存的工资不会被清空。', () => {
+        this.customConfirm('确定要重置所有数据吗？\n\n员工信息将保留，仅清空工时、扣除、额外工资数据，\n工时录入面板数据也将恢复为默认值，\n所有员工的已结算状态将被取消。\n下一次保存对账单会创建一份新单。\n\n⚠️ 注意：已储存的工资不会被清空。', () => {
             this.getStaffNames().forEach(name => {
                 const record = this.data.staff[name];
-                this.data.staff[name] = { ...record, weeklyRate: record.rateMax, hours: 0, penalty: 0 };
+                this.data.staff[name] = { ...record, weeklyRate: record.rateMax, hours: 0, penalty: 0, bonus: 0 };
                 if (this.data.extractedWage) this.data.extractedWage[name] = 0;
                 if (this.data.timesheet) {
                     this.data.timesheet[name] = {};

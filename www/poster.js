@@ -505,8 +505,9 @@
         p.line(left, body + 163, right, '#41506a');
         var base = hours(row.hours) + ' 小时  ·  时薪 ' + amount(row.rate);
         p.text(base, left, body + 192, muted, 'left', fit(base, 18, inner, 600), 600);
-        var penalty = '扣除 ' + amount(row.penalty);
-        p.text(penalty, left, body + 219, row.penalty > 0 && !paid ? '#ffb1b8' : muted, 'left', fit(penalty, 18, inner, 600), 600);
+        var adjustments = '扣除 ' + amount(row.penalty) + '  ·  额外 +' + amount(row.bonus || 0);
+        var adjustmentColor = paid ? muted : (row.penalty > 0 ? '#ffb1b8' : ((row.bonus || 0) > 0 ? aqua : muted));
+        p.text(adjustments, left, body + 219, adjustmentColor, 'left', fit(adjustments, 18, inner, 600), 600);
         item.extras.forEach(function (line, j) { p.text(line, left, body + 245 + j * 24, muted, 'left', 16, 600); });
       });
       y += group.height + rowGap;
