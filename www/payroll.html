@@ -1027,6 +1027,9 @@
         .report-date-row input { flex: 1; min-width: 0; width: 0; height: 42px; box-sizing: border-box; padding: 6px 10px; color-scheme: dark; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 16px; }
         .report-date-row button { flex: none; min-height: 42px; white-space: nowrap; }
         .report-history select { display: block; width: 100%; margin-top: 6px; padding: 10px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+        .report-history-actions { display: flex; gap: 8px; margin-top: 8px; }
+        .report-history-actions button { flex: 1; min-height: 40px; justify-content: center; }
+        .report-history-actions .danger { color: var(--red); background: rgba(239,68,68,.08); }
         .report-missing-date { text-align: center; color: var(--text-muted); }
         .report {
             background: var(--surface);
@@ -2389,6 +2392,10 @@
             <select id="payrollHistorySelect" onchange="app.selectReport(this.value)">
                 <option value="">本次对账单</option>
             </select>
+            <div class="report-history-actions" id="payrollHistoryActions" hidden>
+                <button type="button" class="primary" onclick="app.continueEditingReport()">继续编辑</button>
+                <button type="button" class="danger" onclick="app.deleteSelectedReport()">删除对账单</button>
+            </div>
             <div id="payrollHistoryStatus" class="report-time" aria-live="polite"></div>
         </div>
         <div class="report" id="reportContent"></div>
@@ -2829,6 +2836,8 @@ function getInitData() {
         firstPayrollWeek: {},
         lastPaidWeek: {},
         manualHoursFlags: {},
+        activeReportId: null,
+        activeReportDate: null,
         timeIOUnit: 'min',
         staffOrder: []
     };
@@ -2977,6 +2986,8 @@ function migrateData(data) {
         lastPaidWeek: data.lastPaidWeek || {},
         staffOrder: Array.isArray(data.staffOrder) ? data.staffOrder : [],
         manualHoursFlags: data.manualHoursFlags || {},
+        activeReportId: typeof data.activeReportId === 'string' ? data.activeReportId : null,
+        activeReportDate: /^\d{4}-\d{2}-\d{2}$/.test(data.activeReportDate || '') ? data.activeReportDate : null,
         timeIOUnit: data.timeIOUnit === 'hour' ? 'hour' : 'min'
     };
     // 兼容旧版逐半天通知记录：只要任一 slot 曾为未通知，就迁移为本周总状态“未提前通知”
@@ -3063,7 +3074,11 @@ class DBHelper {
             const range = IDBKeyRange.bound(REPORT_KEY_PREFIX, 'payrollReport;', false, true);
             const tx = db.transaction(STORE_NAME, 'readonly');
             const req = tx.objectStore(STORE_NAME).getAll(range);
-            req.onsuccess = () => resolve(req.result.reverse());
+            req.onsuccess = () => resolve(req.result.sort((a, b) => {
+                const at = Date.parse(a.value.updatedAt || a.value.savedAt || a.value.createdAt || 0) || 0;
+                const bt = Date.parse(b.value.updatedAt || b.value.savedAt || b.value.createdAt || 0) || 0;
+                return bt - at;
+            }));
             req.onerror = () => reject(req.error);
         });
     }
@@ -3149,6 +3164,8 @@ class SalaryApp {
         this.pickerItemHeight = 40;
 
         this._expandedRows = new Set();
+        this._activeReportId = null;
+        this._activeReportDate = null;
 
         this._payrollReady = this.initAsync();
     }
@@ -3172,6 +3189,8 @@ class SalaryApp {
             console.error('DB init failed:', e);
             this.showToast('数据库初始化失败，使用默认数据', 'error');
         }
+        this._activeReportId = this.data.activeReportId || null;
+        this._activeReportDate = this.data.activeReportDate || null;
         this.renderStaffCards();
         this.renderStaffList();
         this._reportReady = true;
@@ -4942,7 +4961,68 @@ class SalaryApp {
     }
 
     canShowCurrentReport() {
-        return !this._reportDateFilter || this._reportDateFilter === this.reportCalendarDay();
+        return !this._reportDateFilter || this._reportDateFilter === (this._activeReportDate || this.reportCalendarDay());
+    }
+
+    newReportId() {
+        return 'r_' + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+    }
+
+    reportEditState(reportId, reportDate) {
+        return JSON.parse(JSON.stringify({
+            ...this.data,
+            excluded: Array.from(this.excludedStaff),
+            activeReportId: reportId,
+            activeReportDate: reportDate
+        }));
+    }
+
+    restoreStateFromReport(report, reportId) {
+        if (report.editState && validateDataStructure(report.editState)) {
+            const restored = migrateData(report.editState);
+            restored.activeReportId = reportId;
+            restored.activeReportDate = report.reportDate || this.reportCalendarDay(report.createdAt);
+            return restored;
+        }
+        // 旧版存档没有完整编辑快照：按存档员工恢复工资字段，其余个人配置从当前员工资料继承。
+        const current = this.data;
+        const restored = migrateData({ ...current, staff: {}, staffOrder: report.rows.map(row => row.name), excluded: [] });
+        restored.staff = {};
+        restored.staffOrder = report.rows.map(row => row.name);
+        restored.timesheet = {};
+        restored.restNotified = {};
+        restored.payrollCycles = {};
+        restored.pendingWage = {};
+        restored.storedWage = {};
+        restored.extractedWage = {};
+        restored.firstPayrollWeek = {};
+        restored.lastPaidWeek = {};
+        restored.manualHoursFlags = {};
+        report.rows.forEach(row => {
+            const previous = current.staff[row.name] || {};
+            restored.staff[row.name] = {
+                ...previous,
+                rateMin: Number.isFinite(previous.rateMin) ? previous.rateMin : row.rate,
+                rateMax: Number.isFinite(previous.rateMax) ? previous.rateMax : row.rate,
+                requiredDays: Number.isFinite(previous.requiredDays) ? previous.requiredDays : 6,
+                weeklyRate: row.rate,
+                hours: row.hours,
+                penalty: row.penalty
+            };
+            restored.timesheet[row.name] = {};
+            restored.restNotified[row.name] = current.restNotified?.[row.name] ?? true;
+            restored.payrollCycles[row.name] = row.cycle || 1;
+            restored.pendingWage[row.name] = 0;
+            restored.storedWage[row.name] = row.stored || 0;
+            restored.extractedWage[row.name] = row.extracted || 0;
+            restored.firstPayrollWeek[row.name] = current.firstPayrollWeek?.[row.name] || Date.now();
+            restored.lastPaidWeek[row.name] = current.lastPaidWeek?.[row.name] ?? -1;
+            if (current.manualHoursFlags?.[row.name]) restored.manualHoursFlags[row.name] = true;
+        });
+        restored.excluded = report.rows.filter(row => row.excluded).map(row => row.name);
+        restored.activeReportId = reportId;
+        restored.activeReportDate = report.reportDate || this.reportCalendarDay(report.createdAt);
+        return restored;
     }
 
     reportAmounts(report) {
@@ -4968,8 +5048,9 @@ class SalaryApp {
         });
         const now = new Date();
         const amounts = this.reportAmounts({ rows });
+        const reportDate = this._activeReportDate || this.reportCalendarDay(now);
         this._report = {
-            version: 2, createdAt: now.toISOString(), reportDate: this.reportCalendarDay(now), rows,
+            version: 3, reportId: this._activeReportId, createdAt: now.toISOString(), reportDate, rows,
             expectedTotal: amounts.expected, settledTotal: amounts.settled, remainingTotal: amounts.remaining,
             total: amounts.remaining
         };
@@ -5024,16 +5105,8 @@ class SalaryApp {
         const select = document.getElementById('payrollHistorySelect');
         const status = document.getElementById('payrollHistoryStatus');
         const canShowCurrent = this.canShowCurrentReport();
-        const rawEntries = [...this._reportHistory.entries()].filter(([, report]) =>
+        const entries = [...this._reportHistory.entries()].filter(([, report]) =>
             !date || (report.reportDate || this.reportCalendarDay(report.createdAt)) === date);
-        // 同一核算日期视为同一份对账单；旧版本保留在数据库中，但历史选择器只显示最新版本。
-        const seenDays = new Set();
-        const entries = rawEntries.filter(([, report]) => {
-            const day = report.reportDate || this.reportCalendarDay(report.createdAt);
-            if (seenDays.has(day)) return false;
-            seenDays.add(day);
-            return true;
-        });
         dateInput.value = date;
         dateInput.disabled = false;
         document.getElementById('clearPayrollReportDate').disabled = !date;
@@ -5050,14 +5123,16 @@ class SalaryApp {
         const matching = entries.some(([key]) => key === this._reportKey);
         const next = chooseLatest ? (date ? firstKey : '') : (matching ? this._reportKey : (!canShowCurrent ? firstKey : ''));
         select.value = next;
+        document.getElementById('payrollHistoryActions').hidden = !next;
         if (chooseLatest || !this._report || next !== (this._reportKey || '')) this.selectReport(next);
-        if (entries.length) status.textContent = date ? '该日期显示最新版本；再次保存会更新这份对账单。' : `共 ${entries.length} 个核算日期，最新在前；同日旧版本已隐藏。`;
+        if (entries.length) status.textContent = date ? `该日期共 ${entries.length} 份对账单。` : `共 ${entries.length} 份对账单，按最后更新时间排列。`;
         else status.textContent = date ? (canShowCurrent ? '今天暂无存档，显示本次对账单。' : '该日期没有保存过对账单，无法导出。') : '暂无历史对账单';
     }
 
     selectReport(key) {
         const saved = this._reportHistory?.get(key);
         if (!saved) {
+            document.getElementById('payrollHistoryActions').hidden = true;
             if (this.canShowCurrentReport()) this.generateReport();
             else {
                 this._report = null;
@@ -5075,6 +5150,72 @@ class SalaryApp {
         this.renderReport(saved);
     }
 
+    continueEditingReport() {
+        const key = this._reportKey;
+        const report = this._reportHistory?.get(key);
+        if (!key || !report) return;
+        this.customConfirm(`继续编辑这份对账单吗？\n\n将用存档内容替换当前薪资录入数据，之后保存仍更新原对账单。`, async () => {
+            try {
+                const reportId = report.reportId || this.newReportId();
+                const restored = this.restoreStateFromReport(report, reportId);
+                this.data = restored;
+                this._activeReportId = reportId;
+                this._activeReportDate = restored.activeReportDate;
+                this.excludedStaff = new Set(restored.excluded || []);
+                this.editedStaff.clear();
+                const upgraded = {
+                    ...report, version: 3, reportId,
+                    reportDate: restored.activeReportDate,
+                    editState: report.editState || this.reportEditState(reportId, restored.activeReportDate)
+                };
+                await DBHelper.put(this.db, key, upgraded);
+                await this.saveToStorage();
+                this._reportKey = '';
+                this._reportDateFilter = '';
+                document.getElementById('payrollReportDate').value = '';
+                this._report = upgraded;
+                this._reportAlreadySaved = upgraded;
+                this._lastReportSaveWasUpdate = true;
+                document.getElementById('payrollReportHistory').hidden = true;
+                document.getElementById('togglePayrollHistory').setAttribute('aria-expanded', 'false');
+                this.switchTab('salary');
+                this.renderStaffCards();
+                this._staffListDirty = true;
+                this.updateTotal();
+                this.showToast('已恢复该对账单，可继续修改', 'success');
+            } catch (e) {
+                this.showToast('恢复对账单失败，请重试', 'error');
+            }
+        });
+    }
+
+    deleteSelectedReport() {
+        const key = this._reportKey;
+        const report = this._reportHistory?.get(key);
+        if (!key || !report) return;
+        const when = report.reportDate || this.reportCalendarDay(report.createdAt);
+        this.customConfirm(`确定删除 ${when} 的这份对账单吗？\n\n删除后无法从历史列表恢复，但不会清空当前薪资录入。`, async () => {
+            try {
+                await DBHelper.delete(this.db, key);
+                if (report.reportId && report.reportId === this._activeReportId) {
+                    this._activeReportId = null;
+                    this._activeReportDate = null;
+                    this.data.activeReportId = null;
+                    this.data.activeReportDate = null;
+                    await this.saveToStorage();
+                }
+                this._reportKey = '';
+                this._report = null;
+                this._reportAlreadySaved = null;
+                await this.loadReportHistory();
+                if (this.canShowCurrentReport()) this.generateReport();
+                this.showToast('对账单已删除', 'success');
+            } catch (e) {
+                this.showToast('删除对账单失败，请重试', 'error');
+            }
+        });
+    }
+
     async saveReport() {
         if (!this._report?.rows.length || this._reportKey || this._savingReport || this._reportAlreadySaved === this._report) return;
         const report = this._report;
@@ -5084,35 +5225,31 @@ class SalaryApp {
             await this._payrollReady;
             const updatedAt = new Date().toISOString();
             const entries = await DBHelper.listReports(this.db);
-            const sameDay = entries.find(({ value }) =>
-                (value.reportDate || this.reportCalendarDay(value.createdAt)) === report.reportDate);
-            let key, savedReport;
-            if (sameDay) {
-                key = sameDay.key;
-                const amounts = this.reportAmounts(report);
-                savedReport = {
-                    ...report, version: 2,
-                    createdAt: sameDay.value.createdAt || report.createdAt,
-                    savedAt: sameDay.value.savedAt || updatedAt,
-                    updatedAt,
-                    expectedTotal: amounts.expected, settledTotal: amounts.settled,
-                    remainingTotal: amounts.remaining, total: amounts.remaining
-                };
-                await DBHelper.put(this.db, key, savedReport);
-            } else {
-                const suffix = Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(16).padStart(8, '0')).join('');
-                key = `${REPORT_KEY_PREFIX}${updatedAt}:${suffix}`;
-                const amounts = this.reportAmounts(report);
-                savedReport = { ...report, version: 2, savedAt: updatedAt, updatedAt,
-                    expectedTotal: amounts.expected, settledTotal: amounts.settled,
-                    remainingTotal: amounts.remaining, total: amounts.remaining };
-                await DBHelper.appendReport(this.db, key, savedReport);
-            }
+            const reportId = report.reportId || this._activeReportId || this.newReportId();
+            const existing = entries.find(({ value }) => value.reportId === reportId);
+            const reportDate = existing?.value.reportDate || report.reportDate || this._activeReportDate || this.reportCalendarDay();
+            this._activeReportId = reportId;
+            this._activeReportDate = reportDate;
+            this.data.activeReportId = reportId;
+            this.data.activeReportDate = reportDate;
+            const amounts = this.reportAmounts(report);
+            const key = existing?.key || `${REPORT_KEY_PREFIX}id:${reportId}`;
+            const savedReport = {
+                ...report, version: 3, reportId, reportDate,
+                createdAt: existing?.value.createdAt || report.createdAt,
+                savedAt: existing?.value.savedAt || updatedAt,
+                updatedAt,
+                expectedTotal: amounts.expected, settledTotal: amounts.settled,
+                remainingTotal: amounts.remaining, total: amounts.remaining,
+                editState: this.reportEditState(reportId, reportDate)
+            };
+            await DBHelper.put(this.db, key, savedReport);
+            await this.saveToStorage();
             this._report = savedReport;
             this._reportAlreadySaved = savedReport;
-            this._lastReportSaveWasUpdate = !!sameDay;
+            this._lastReportSaveWasUpdate = !!existing;
             this.renderReport(savedReport);
-            this.showToast(sameDay ? '本日对账单已更新，没有重复新增' : '本次对账单已存档', 'success');
+            this.showToast(existing ? '原对账单已更新，没有重复新增' : '本次对账单已存档', 'success');
             if (!document.getElementById('payrollReportHistory').hidden) await this.loadReportHistory();
         } catch (e) {
             this.showToast('对账单保存失败，请重试', 'error');
@@ -5615,7 +5752,7 @@ class SalaryApp {
     }
 
     resetAll() {
-        this.customConfirm('确定要重置所有数据吗？\n\n员工信息将保留，仅清空工时、扣除数据，\n工时录入面板数据也将恢复为默认值，\n所有员工的已结算状态将被取消。\n\n⚠️ 注意：已储存的工资不会被清空。', () => {
+        this.customConfirm('确定要重置所有数据吗？\n\n员工信息将保留，仅清空工时、扣除数据，\n工时录入面板数据也将恢复为默认值，\n所有员工的已结算状态将被取消。\n下一次保存对账单会创建一份新单。\n\n⚠️ 注意：已储存的工资不会被清空。', () => {
             this.getStaffNames().forEach(name => {
                 const record = this.data.staff[name];
                 this.data.staff[name] = { ...record, weeklyRate: record.rateMax, hours: 0, penalty: 0 };
@@ -5627,6 +5764,14 @@ class SalaryApp {
                     this.data.restNotified[name] = true;
                 }
             });
+            // 重置明确结束当前对账单；下一次保存会创建新的固定 reportId。
+            this._activeReportId = null;
+            this._activeReportDate = null;
+            this.data.activeReportId = null;
+            this.data.activeReportDate = null;
+            this._reportKey = '';
+            this._reportAlreadySaved = null;
+            this._lastReportSaveWasUpdate = false;
             // 取消所有员工的已结算状态
             this.excludedStaff.clear();
             this.editedStaff.clear();
