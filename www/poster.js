@@ -212,7 +212,7 @@
   // 门店名直接绘进每张图（薪资的每一页也一样），不依赖预览界面。
   function storeBannerLayout(p, width) {
     var name = String(window.CajaStores?.current?.name || '').trim() || '默认门店';
-    var lines = p.wrap(name, 46, width - 170, 800);
+    var lines = p.wrap(name, 46, width - 96, 800);
     return { lines: lines, height: 36 + lines.length * 54 };
   }
 
@@ -220,9 +220,8 @@
     p.card(x, y, width, banner.height, 20,
       p.grad(x, y, x + width, y + banner.height, '#24476a', '#162a49'), 'rgba(175,218,255,.38)');
     p.card(x + 18, y + 17, 5, banner.height - 34, 2, accent);
-    p.text('门店', x + 38, y + 56, '#bedcff', 'left', 24, 700);
     banner.lines.forEach(function (line, i) {
-      p.text(line, x + 116, y + 61 + i * 54, '#ffffff', 'left', 46, 800);
+      p.text(line, x + width / 2, y + 61 + i * 54, '#ffffff', 'center', 46, 800);
     });
   }
 
