@@ -1015,6 +1015,13 @@
         /* ===== 对账单样式 ===== */
         .report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
         .report-actions button:disabled { opacity: .45; cursor: default; }
+        .report-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+        .report-summary-card { min-width: 0; padding: 11px 9px; border: 1px solid var(--border); border-radius: 10px; background: rgba(148,163,184,.06); }
+        .report-summary-card span { display: block; color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+        .report-summary-card strong { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: clamp(14px, 4vw, 19px); font-variant-numeric: tabular-nums; }
+        .report-summary-card.settled strong { color: var(--green); }
+        .report-summary-card.remaining strong { color: var(--cyan); }
+        @media (max-width: 350px) { .report-summary { grid-template-columns: 1fr; } }
         .report-history { margin-bottom: 12px; }
         .report-date-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; }
         .report-date-row input { flex: 1; min-width: 0; width: 0; height: 42px; box-sizing: border-box; padding: 6px 10px; color-scheme: dark; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 16px; }
@@ -4938,6 +4945,12 @@ class SalaryApp {
         return !this._reportDateFilter || this._reportDateFilter === this.reportCalendarDay();
     }
 
+    reportAmounts(report) {
+        const expected = report.rows.reduce((sum, row) => sum + (Number(row.finalTotal) || 0), 0);
+        const settled = report.rows.reduce((sum, row) => sum + (row.excluded ? (Number(row.finalTotal) || 0) : 0), 0);
+        return { expected, settled, remaining: expected - settled };
+    }
+
     generateReport() {
         const rows = this.getStaffNames().map(name => {
             const record = this.data.staff[name];
@@ -4954,9 +4967,11 @@ class SalaryApp {
             };
         });
         const now = new Date();
+        const amounts = this.reportAmounts({ rows });
         this._report = {
-            version: 1, createdAt: now.toISOString(), reportDate: this.reportCalendarDay(now), rows,
-            total: rows.reduce((sum, row) => sum + (row.excluded ? 0 : row.finalTotal), 0)
+            version: 2, createdAt: now.toISOString(), reportDate: this.reportCalendarDay(now), rows,
+            expectedTotal: amounts.expected, settledTotal: amounts.settled, remainingTotal: amounts.remaining,
+            total: amounts.remaining
         };
         this._reportKey = '';
         document.getElementById('payrollHistorySelect').value = '';
@@ -5009,8 +5024,16 @@ class SalaryApp {
         const select = document.getElementById('payrollHistorySelect');
         const status = document.getElementById('payrollHistoryStatus');
         const canShowCurrent = this.canShowCurrentReport();
-        const entries = [...this._reportHistory.entries()].filter(([, report]) =>
+        const rawEntries = [...this._reportHistory.entries()].filter(([, report]) =>
             !date || (report.reportDate || this.reportCalendarDay(report.createdAt)) === date);
+        // 同一核算日期视为同一份对账单；旧版本保留在数据库中，但历史选择器只显示最新版本。
+        const seenDays = new Set();
+        const entries = rawEntries.filter(([, report]) => {
+            const day = report.reportDate || this.reportCalendarDay(report.createdAt);
+            if (seenDays.has(day)) return false;
+            seenDays.add(day);
+            return true;
+        });
         dateInput.value = date;
         dateInput.disabled = false;
         document.getElementById('clearPayrollReportDate').disabled = !date;
@@ -5018,8 +5041,8 @@ class SalaryApp {
         if (canShowCurrent) select.add(new Option('本次对账单', ''));
         entries.forEach(([key, report], index) => {
             const day = report.reportDate || this.reportCalendarDay(report.createdAt);
-            const saved = new Date(report.savedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-            select.add(new Option(`${entries.length - index}. ${day} · 存档 ${saved} · ${formatNumber(report.total)} ARS`, key));
+            const changed = new Date(report.updatedAt || report.savedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+            select.add(new Option(`${entries.length - index}. ${day} · 更新 ${changed} · ${formatNumber(this.reportAmounts(report).remaining)} ARS`, key));
         });
         if (!select.options.length) select.add(new Option('该日期无存档', ''));
         select.disabled = !entries.length;
@@ -5028,7 +5051,7 @@ class SalaryApp {
         const next = chooseLatest ? (date ? firstKey : '') : (matching ? this._reportKey : (!canShowCurrent ? firstKey : ''));
         select.value = next;
         if (chooseLatest || !this._report || next !== (this._reportKey || '')) this.selectReport(next);
-        if (entries.length) status.textContent = `${date ? '该日期' : ''}共 ${entries.length} 张存档，最新在前`;
+        if (entries.length) status.textContent = date ? '该日期显示最新版本；再次保存会更新这份对账单。' : `共 ${entries.length} 个核算日期，最新在前；同日旧版本已隐藏。`;
         else status.textContent = date ? (canShowCurrent ? '今天暂无存档，显示本次对账单。' : '该日期没有保存过对账单，无法导出。') : '暂无历史对账单';
     }
 
@@ -5059,11 +5082,37 @@ class SalaryApp {
         document.getElementById('savePayrollReport').disabled = true;
         try {
             await this._payrollReady;
-            const savedAt = new Date().toISOString();
-            const suffix = Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(16).padStart(8, '0')).join('');
-            await DBHelper.appendReport(this.db, `${REPORT_KEY_PREFIX}${savedAt}:${suffix}`, { ...report, savedAt });
-            this._reportAlreadySaved = report;
-            this.showToast('本次对账单已存档', 'success');
+            const updatedAt = new Date().toISOString();
+            const entries = await DBHelper.listReports(this.db);
+            const sameDay = entries.find(({ value }) =>
+                (value.reportDate || this.reportCalendarDay(value.createdAt)) === report.reportDate);
+            let key, savedReport;
+            if (sameDay) {
+                key = sameDay.key;
+                const amounts = this.reportAmounts(report);
+                savedReport = {
+                    ...report, version: 2,
+                    createdAt: sameDay.value.createdAt || report.createdAt,
+                    savedAt: sameDay.value.savedAt || updatedAt,
+                    updatedAt,
+                    expectedTotal: amounts.expected, settledTotal: amounts.settled,
+                    remainingTotal: amounts.remaining, total: amounts.remaining
+                };
+                await DBHelper.put(this.db, key, savedReport);
+            } else {
+                const suffix = Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(16).padStart(8, '0')).join('');
+                key = `${REPORT_KEY_PREFIX}${updatedAt}:${suffix}`;
+                const amounts = this.reportAmounts(report);
+                savedReport = { ...report, version: 2, savedAt: updatedAt, updatedAt,
+                    expectedTotal: amounts.expected, settledTotal: amounts.settled,
+                    remainingTotal: amounts.remaining, total: amounts.remaining };
+                await DBHelper.appendReport(this.db, key, savedReport);
+            }
+            this._report = savedReport;
+            this._reportAlreadySaved = savedReport;
+            this._lastReportSaveWasUpdate = !!sameDay;
+            this.renderReport(savedReport);
+            this.showToast(sameDay ? '本日对账单已更新，没有重复新增' : '本次对账单已存档', 'success');
             if (!document.getElementById('payrollReportHistory').hidden) await this.loadReportHistory();
         } catch (e) {
             this.showToast('对账单保存失败，请重试', 'error');
@@ -5241,7 +5290,7 @@ class SalaryApp {
         const hasRows = this._reportReady && !!this._report?.rows.length;
         const alreadySaved = !!this._reportKey || (hasRows && this._reportAlreadySaved === this._report);
         save.disabled = !hasRows || this._savingReport || alreadySaved;
-        save.textContent = alreadySaved ? '✓ 已存档' : '💾 保存本次';
+        save.textContent = alreadySaved ? (this._lastReportSaveWasUpdate ? '✓ 已更新' : '✓ 已存档') : '💾 保存本次';
         document.getElementById('openPayrollPoster').disabled = !hasRows;
     }
 
@@ -5261,11 +5310,30 @@ class SalaryApp {
 
         const time = document.createElement('div');
         time.className = 'report-time';
-        time.textContent = `核算时间: ${now}` + (report.savedAt ? ` · 存档: ${new Date(report.savedAt).toLocaleString('zh-CN')}` : '');
+        time.textContent = `核算时间: ${now}` + (report.savedAt ? ` · 首次存档: ${new Date(report.savedAt).toLocaleString('zh-CN')}` : '') + (report.updatedAt && report.updatedAt !== report.savedAt ? ` · 最后更新: ${new Date(report.updatedAt).toLocaleString('zh-CN')}` : '');
 
         header.appendChild(title);
         header.appendChild(time);
         reportContent.appendChild(header);
+
+        const amounts = this.reportAmounts(report);
+        const summary = document.createElement('div');
+        summary.className = 'report-summary';
+        [
+            ['预计发放', amounts.expected, 'expected'],
+            ['已结算', amounts.settled, 'settled'],
+            ['剩余未发', amounts.remaining, 'remaining']
+        ].forEach(([label, value, className]) => {
+            const card = document.createElement('div');
+            card.className = `report-summary-card ${className}`;
+            const caption = document.createElement('span');
+            caption.textContent = `${label} (ARS)`;
+            const number = document.createElement('strong');
+            number.textContent = formatNumber(value);
+            card.append(caption, number);
+            summary.appendChild(card);
+        });
+        reportContent.appendChild(summary);
 
         const table = document.createElement('table');
         table.className = 'report-table';
@@ -5326,10 +5394,10 @@ class SalaryApp {
 
         const totalLabelCell = document.createElement('td');
         totalLabelCell.colSpan = 4;
-        totalLabelCell.textContent = '合计 (ARS)';
+        totalLabelCell.textContent = '剩余未发 (ARS)';
 
         const totalValueCell = document.createElement('td');
-        totalValueCell.textContent = formatNumber(report.total);
+        totalValueCell.textContent = formatNumber(amounts.remaining);
 
         totalRow.appendChild(totalLabelCell);
         totalRow.appendChild(totalValueCell);
@@ -5341,7 +5409,7 @@ class SalaryApp {
         if (excludedReportCount > 0) {
             const note = document.createElement('div');
             note.className = 'report-exclude-note';
-            note.textContent = `⚠️ ${excludedReportCount} 名员工已结算（不计入合计）`;
+            note.textContent = `✓ ${excludedReportCount} 名员工已结算，共 ${formatNumber(amounts.settled)} ARS；剩余 ${formatNumber(amounts.remaining)} ARS 未发。`;
             reportContent.appendChild(note);
         }
     }

@@ -467,12 +467,19 @@
 
     p.text('CAJA  /  PAYROLL', margin, 69, lilac, 'left', 18, 800);
     p.text('薪资对账单', margin - 2, 147, white, 'left', 52, 800);
+    var expected = report.rows.reduce(function (sum, row) { return sum + (Number(row.finalTotal) || 0); }, 0);
+    var settledAmount = report.rows.reduce(function (sum, row) { return sum + (row.excluded ? (Number(row.finalTotal) || 0) : 0); }, 0);
+    var remaining = expected - settledAmount;
     p.text(report.rows.length + ' 位员工  ·  ' + (report.rows.length - settled) + ' 位待付  ·  ' + settled + ' 位已结算', margin, 190, muted, 'left', 23, 600);
     p.card(976, 51, 562, 153, 25, '#222449', '#34365c');
-    p.text('应付合计  /  ARS', 1007, 97, lilac, 'left', 20, 800);
-    var total = amount(report.total);
-    p.text(total, 1005, 166, white, 'left', fit(total, 60, 348, 800), 800);
-    p.text('不含已结算', 1509, 172, lilac, 'right', 18, 600);
+    p.text('预计发放  /  ARS', 1007, 92, lilac, 'left', 18, 800);
+    var expectedText = amount(expected);
+    p.text(expectedText, 1005, 157, white, 'left', fit(expectedText, 48, 275, 800), 800);
+    p.card(1297, 73, 2, 106, 1, 'rgba(182,175,238,.28)');
+    p.text('已结算', 1323, 82, muted, 'left', 15, 600);
+    p.text(amount(settledAmount), 1508, 112, '#a9b7d0', 'right', fit(amount(settledAmount), 25, 170, 800), 800);
+    p.text('剩余未发', 1323, 139, lilac, 'left', 15, 700);
+    p.text(amount(remaining), 1508, 171, aqua, 'right', fit(amount(remaining), 27, 170, 800), 800);
 
     var y = top;
     grid.forEach(function (group) {
@@ -506,7 +513,7 @@
     });
     var brand = 'CAJA / 薪资管理' + (window.CajaStores ? ' · ' + CajaStores.current.name : '');
     p.text(p.clip(brand, 17, 350, 700), margin, H - 38, muted, 'left', 17, 700);
-    p.text('核算时间  ' + time(report.createdAt) + (report.savedAt ? '   /   存档时间  ' + time(report.savedAt) : ''), width / 2, H - 38, muted, 'center', 17, 600);
+    p.text('核算时间  ' + time(report.createdAt) + (report.updatedAt || report.savedAt ? '   /   更新  ' + time(report.updatedAt || report.savedAt) : ''), width / 2, H - 38, muted, 'center', 17, 600);
     p.text('第 ' + (page + 1) + ' / ' + count + ' 页', width - margin, H - 38, muted, 'right', 17, 700);
   }
 
