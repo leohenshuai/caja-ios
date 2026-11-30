@@ -209,8 +209,25 @@
   }
 
   function tileRows(n) { return Math.ceil(n / 2); }
-  function layout(spec, details) {
-    var h = HEAD_H + HERO_H + SEC_GAP;
+  // 门店名直接绘进每张图（薪资的每一页也一样），不依赖预览界面。
+  function storeBannerLayout(p, width) {
+    var name = String(window.CajaStores?.current?.name || '').trim() || '默认门店';
+    var lines = p.wrap(name, 46, width - 170, 800);
+    return { lines: lines, height: 36 + lines.length * 54 };
+  }
+
+  function drawStoreBanner(p, banner, x, y, width, accent) {
+    p.card(x, y, width, banner.height, 20,
+      p.grad(x, y, x + width, y + banner.height, '#24476a', '#162a49'), 'rgba(175,218,255,.38)');
+    p.card(x + 18, y + 17, 5, banner.height - 34, 2, accent);
+    p.text('门店', x + 38, y + 56, '#bedcff', 'left', 24, 700);
+    banner.lines.forEach(function (line, i) {
+      p.text(line, x + 116, y + 61 + i * 54, '#ffffff', 'left', 46, 800);
+    });
+  }
+
+  function layout(spec, details, storeSpace) {
+    var h = HEAD_H + storeSpace + HERO_H + SEC_GAP;
     h += 44;                                         // 明细小标题
     h += spec.list.length ? details.height : 104;
     h += SEC_GAP + 44;                               // 指标小标题
@@ -221,8 +238,11 @@
 
   function draw(canvas, spec) {
     var dpr = 2;
-    var details = detailLayout(new P(canvas.getContext('2d'), dpr), spec.list);
-    var H = layout(spec, details);
+    var measure = new P(canvas.getContext('2d'), dpr);
+    var details = detailLayout(measure, spec.list);
+    var storeBanner = storeBannerLayout(measure, W - PAD * 2);
+    var storeSpace = storeBanner.height + 24;
+    var H = layout(spec, details, storeSpace);
     canvas.width = W * dpr; canvas.height = H * dpr;
     canvas.style.width = '100%';
     var c = canvas.getContext('2d');
@@ -250,7 +270,8 @@
     p.card(W - PAD - dw, 72, dw, 54, 27, 'rgba(255,255,255,.07)', 'rgba(255,255,255,.14)');
     p.text(dLabel, W - PAD - dw / 2, 106, 'rgba(226,232,240,.95)', 'center', 24, 700);
 
-    var y = HEAD_H;
+    drawStoreBanner(p, storeBanner, PAD, HEAD_H, W - PAD * 2, A);
+    var y = HEAD_H + storeSpace;
 
     /* ===== Hero 大数字卡 ===== */
     p.card(PAD, y, W - PAD * 2, HERO_H - 24, 30, p.grad(PAD, y, W - PAD, y + HERO_H, spec.heroFrom, spec.heroTo), 'rgba(255,255,255,.16)');
@@ -355,8 +376,7 @@
     y += 16;
     p.line(PAD, y, W - PAD, 'rgba(255,255,255,.08)');
     y += 42;
-    var brand = spec.brand + (window.CajaStores ? ' · ' + CajaStores.current.name : '');
-    p.text(p.clip(brand, 21, 530, 700), PAD, y, 'rgba(148,163,184,.7)', 'left', 21, 700);
+    p.text(spec.brand, PAD, y, 'rgba(148,163,184,.7)', 'left', 21, 700);
     p.text(new Date().toLocaleString('zh-CN'), W - PAD, y, 'rgba(100,116,139,.75)', 'right', 20, 500);
     return canvas;
   }
@@ -427,7 +447,8 @@
     var settled = report.rows.filter(function (row) { return row.excluded; }).length;
     var measure = new P(canvas.getContext('2d'), 1);
     var width = 1600, margin = 62, gap = 19, cardW = 280;
-    var inner = cardW - 36, rowGap = 18, top = 238;
+    var storeBanner = storeBannerLayout(measure, width - margin * 2);
+    var inner = cardW - 36, rowGap = 18, storeY = 228, top = storeY + storeBanner.height + 24;
     var white = '#eef4ff', muted = '#a9b7d0', aqua = '#85efd6', lilac = '#b6afee';
     var amount = function (n) { return String(Math.round(n)); };
     var hours = function (n) { return n.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 1 }); };
@@ -481,6 +502,7 @@
     p.text('剩余未发', 1323, 139, lilac, 'left', 15, 700);
     p.text(amount(remaining), 1508, 171, aqua, 'right', fit(amount(remaining), 27, 170, 800), 800);
 
+    drawStoreBanner(p, storeBanner, margin, storeY, width - margin * 2, aqua);
     var y = top;
     grid.forEach(function (group) {
       var gridW = group.cards.length * cardW + (group.cards.length - 1) * gap;
@@ -512,8 +534,7 @@
       });
       y += group.height + rowGap;
     });
-    var brand = 'CAJA / 薪资管理' + (window.CajaStores ? ' · ' + CajaStores.current.name : '');
-    p.text(p.clip(brand, 17, 350, 700), margin, H - 38, muted, 'left', 17, 700);
+    p.text('CAJA / 薪资管理', margin, H - 38, muted, 'left', 17, 700);
     p.text('核算时间  ' + time(report.createdAt) + (report.updatedAt || report.savedAt ? '   /   更新  ' + time(report.updatedAt || report.savedAt) : ''), width / 2, H - 38, muted, 'center', 17, 600);
     p.text('第 ' + (page + 1) + ' / ' + count + ' 页', width - margin, H - 38, muted, 'right', 17, 700);
   }
