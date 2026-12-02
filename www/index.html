@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <script src="./store-scope.js?v=stores-2"></script>
-<script src="./stores-ui.js?v=store-top-layer-4" defer></script>
+<script src="./stores-ui.js?v=store-flat-background-5" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#0f172a">
@@ -1200,6 +1200,7 @@ function openApp(href) {
 // ==========================================
 document.querySelectorAll('.app-card').forEach(card => {
     card.addEventListener('mousemove', e => {
+        if (document.body.classList.contains('caja-store-modal-open')) return;
         const rect = card.getBoundingClientRect();
         const rx = ((e.clientY - rect.top) / rect.height - 0.5) * -10;
         const ry = ((e.clientX - rect.left) / rect.width - 0.5) * 10;

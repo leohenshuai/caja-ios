@@ -3,7 +3,7 @@
  'use strict';
  function init(){
   const S=window.CajaStores;if(!S)return;
-  const css=document.createElement('link');css.rel='stylesheet';css.href='./stores.css?v=4';document.head.appendChild(css);
+  const css=document.createElement('link');css.rel='stylesheet';css.href='./stores.css?v=5';document.head.appendChild(css);
   const isHome=location.pathname.endsWith('/index.html')||location.pathname.endsWith('/');
   const trigger=document.createElement('button');trigger.type='button';trigger.className=isHome?'caja-store-trigger':'caja-store-badge';
   trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-label','切换门店，当前：'+S.current.name);trigger.setAttribute('aria-expanded','false');trigger.title='当前门店：'+S.current.name+'，点击切换';
@@ -46,7 +46,7 @@
    const check=document.createElement('span');check.className='caja-store-check';check.textContent=s.id===S.current.id?'✓':'›';check.setAttribute('aria-hidden','true');
    item.append(icon,name,check);item.onclick=()=>switchStore(s.id);list.append(item);
   });}
-  function show(){focusBefore=document.activeElement;render();status.textContent='';management.hidden=true;more.setAttribute('aria-expanded','false');overlay.hidden=false;if(topLayer&&!overlay.open)overlay.showModal();document.body.classList.add('caja-store-modal-open');trigger.setAttribute('aria-expanded','true');close.focus({preventScroll:true});}
+  function show(){focusBefore=document.activeElement;render();status.textContent='';management.hidden=true;more.setAttribute('aria-expanded','false');overlay.hidden=false;document.body.classList.add('caja-store-modal-open');if(isHome){document.querySelectorAll('.app-card').forEach(card=>{card.style.transform='';card.querySelectorAll('.ripple').forEach(r=>r.remove());});void document.body.offsetHeight;}if(topLayer&&!overlay.open)overlay.showModal();trigger.setAttribute('aria-expanded','true');close.focus({preventScroll:true});}
   trigger.onclick=show;close.onclick=hide;overlay.onclick=e=>{if(e.target===overlay)hide()};
   overlay.addEventListener('cancel',e=>{e.preventDefault();hide()});
   overlay.onkeydown=e=>{
