@@ -1526,9 +1526,11 @@ function renderTabs() {
     fill(bar, state.books.map((b) => tabHtml(b.id, b.name)).join('') + tabHtml('summary', '汇总') + tabHtml('manage', '＋'));
     const bb = (id, cls, label) => '<button type="button" class="' + cls + (state.tab === id ? ' on' : '') + '" data-tab="' + id + '">' + label + '</button>';
     // 汇总回到顶栏页签(账本 → 汇总 → ＋);底栏 = 匹配词 + 记一笔(仅账本页显示)
-    if (bookOf(state.tab)) dock.innerHTML = bb('words', 'bb-words danger bb-col', '<span>🏷️</span><span>匹配词</span>') +
-        '<button type="button" class="bb-save primary bb-wide" data-docksave="1"><span>✏️</span><span>记一笔</span></button>';
-    else dock.innerHTML = bb('words', 'bb-words danger bb-col bb-solo', '<span>🏷️</span><span>匹配词</span>');
+    const dockHtml = bookOf(state.tab) ? bb('words', 'bb-words danger bb-col', '<span>🏷️</span><span>匹配词</span>') +
+        '<button type="button" class="bb-save primary bb-wide" data-docksave="1"><span>✏️</span><span>记一笔</span></button>' :
+        bb('words', 'bb-words danger bb-col bb-solo', '<span>🏷️</span><span>匹配词</span>');
+    // 同一布局保留按钮身份，避免按下到 click 之间 renderAll 将目标移出 DOM。
+    if (dock.innerHTML !== dockHtml) dock.innerHTML = dockHtml;
     // tabs-glass.js 的滑块依赖 .tab/.tab.active,生成后触发它原来的 resize 刷新
     try { window.dispatchEvent(new Event('resize')); } catch (e) {}
 }
@@ -1721,13 +1723,15 @@ function renderSyncState() {
     try {
         const o = JSON.parse(localStorage.getItem('ledger-sync-v1') || 'null');
         const n = (o && o.values) ? Object.keys(o.values).length : 0;
-        el.textContent = (o && o.at) ? ('上次 ' + o.at + ' · ' + n + '项') : '';
+        const status = o && localStorage.getItem('finance-ledger-claimed-seq') === String(o.seq) ? '已接收' : '待财务页接收';
+        el.textContent = (o && o.at) ? ('上次 ' + o.at + ' · ' + n + '项 · ' + status) : '';
     } catch (e) { el.textContent = ''; }
 }
 /* ================= 同步到财务系统 ================= */
 function syncToFinance(keys) {
+    const date = state.curDate;
     const vals = summaryVals();
-    const use = (keys || []).filter((k) => vals[k] !== null && vals[k] !== undefined);
+    const use = (keys || []).filter((k) => vals[k] !== null && vals[k] !== undefined && Number.isFinite(Number(vals[k])));
     if (!use.length) { showToast('没有可同步的数据', 'warning'); return; }
     const go = () => {
         const now = new Date();
@@ -1737,10 +1741,11 @@ function syncToFinance(keys) {
         let merged = values;
         try {
             const old = JSON.parse(localStorage.getItem('ledger-sync-v1') || 'null');
-            if (old && old.date === state.curDate && old.values) merged = Object.assign({}, old.values, values);
-            localStorage.setItem('ledger-sync-v1', JSON.stringify({ seq: Date.now(), at: at, date: state.curDate, values: merged }));
+            if (old && old.date === date && old.values) merged = Object.assign({}, old.values, values);
+            const seq = Math.max(Date.now(), (Number(old && old.seq) || 0) + 1);
+            localStorage.setItem('ledger-sync-v1', JSON.stringify({ seq, at, date, storeId: window.CajaStores ? CajaStores.current.id : 'default', values: merged }));
         } catch (e) { showToast('同步保存失败', 'error'); return; }
-        showToast('已同步 ' + use.length + ' 项到财务系统');
+        showToast('已提交 ' + use.length + ' 项,打开财务系统后自动接收');
         haptic('success');
         renderSyncState();
     };
@@ -1954,16 +1959,32 @@ function pickCalDate(ds) {
 }
 /* ================= 记账 ================= */
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6).padEnd(4, '0').slice(0, 4); }
+let entrySaving = false;
 async function saveEntry(book) {
+    // click 与数字键盘 Enter 共用提交锁；存储异步完成前不可重复记账。
+    if (entrySaving || !bookOf(book) || !state.form[book]) return;
     const amtEl = $(eid(book, 'amt')), noteEl = $(eid(book, 'note'));
     const amt = parseSum(amtEl ? amtEl.value : '');
     if (!(amt > 0)) { showToast('请输入金额', 'error'); return; }
     const cat = state.form[book].cat;
     const catName = (cat && (state.cats[book] || []).indexOf(cat) !== -1) ? cat : '未分类';
     const entry = { id: newId(), ts: Date.now(), date: state.curDate, book: book, type: state.form[book].type, amount: Math.round(amt * 100) / 100, cat: catName, note: noteEl ? noteEl.value.trim() : '' };
+    entrySaving = true;
     state.entries.push(entry);
-    const ok = await saveKey('entries');
-    if (!ok) { state.entries.pop(); return; }
+    let ok = false;
+    try {
+        ok = await saveKey('entries');
+    } catch (e) {
+        showToast('保存失败', 'error');
+    } finally {
+        entrySaving = false;
+    }
+    if (!ok) {
+        // 异步等待期间可能有其他来源入账，只撤回本次提交，不误删末项。
+        const index = state.entries.indexOf(entry);
+        if (index !== -1) state.entries.splice(index, 1);
+        return;
+    }
     if (amtEl) amtEl.value = '';
     if (noteEl) noteEl.value = '';
     renderAll(); showToast('已记录'); haptic('success');
@@ -2635,6 +2656,10 @@ function bind() {
         pickCalDate(cell.dataset.calDate);
     });
     $('lg-cal').addEventListener('click', (e) => { if (e.target === $('lg-cal')) closeCal(); });
+    // 不在按下阶段提交；仅阻止鼠标默认抢焦点，保留 click/键盘的标准激活语义。
+    $('lg-dock').addEventListener('mousedown', (e) => {
+        if (e.target.closest('[data-docksave]')) e.preventDefault();
+    });
     ['lg-tabs', 'lg-dock'].forEach((bid) => $(bid).addEventListener('click', (e) => {
         if (bid === 'lg-dock' && e.target.closest('[data-docksave]')) { saveEntry(state.tab); return; }
         const tab = e.target.closest('[data-tab]');

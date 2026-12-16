@@ -1439,7 +1439,7 @@
     <div id="tab-carry" class="tab-content">
         <div class="section">
             <div class="section-title">📋 清点自动复制</div>
-            <label class="auto-copy-row"><span><strong>最后一台清点完成后自动复制</strong><small>下面勾选的 Caja 今日最终清点都完成时,自动复制最后完成那台的最后一次张数,会覆盖剪贴板里上次的复制</small></span><input type="checkbox" id="autoCopyToggle" onchange="app.toggleAutoCopy(this.checked)"></label>
+            <label class="auto-copy-row"><span><strong>最后一台清点完成后自动复制</strong><small>下面勾选的 Caja 今日最终清点都完成时,自动复制最后完成那台的最后一次张数（覆盖上次复制）,并将实际总现金设为现金箱理论库存；实际库余未填时只复制并提醒,填写 0 也算有效</small></span><input type="checkbox" id="autoCopyToggle" onchange="app.toggleAutoCopy(this.checked)"></label>
             <div class="ac-chips"><span class="ac-lab">参与的 Caja<small>不常用的那台取消勾选</small></span><div class="ac-row">
                 <label class="ac-chip"><input type="checkbox" onchange="app.toggleAutoCopyCaja(0,this.checked)">C1</label>
                 <label class="ac-chip"><input type="checkbox" onchange="app.toggleAutoCopyCaja(1,this.checked)">C2</label>
@@ -1993,6 +1993,9 @@ class FinanceApp {
         this.initCajaSwipe();
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.claimLedgerSync(); });
         window.addEventListener('focus', () => this.claimLedgerSync());
+        // WKWebView 返回缓存页未必重新 focus/改变 visibility，pageshow 也必须领取。
+        window.addEventListener('pageshow', () => this.claimLedgerSync());
+        window.addEventListener('storage', (event) => { if (event.key === 'ledger-sync-v1') this.claimLedgerSync(); });
     }
     async initDB() { return new Promise((resolve) => { const request = indexedDB.open('financeDB', 1); request.onupgradeneeded = (e) => { const db = e.target.result; if (!db.objectStoreNames.contains('dailyData')) { db.createObjectStore('dailyData', { keyPath: 'id' }); } }; request.onsuccess = (e) => { this.db = e.target.result; resolve(); }; request.onerror = () => resolve(); }); }
     debouncedSave() { this.saveToStorage(); }
@@ -2162,7 +2165,16 @@ class FinanceApp {
         this.checkAndRunAutoCarryOver();
         this.scheduleNextAutoCarryOver();
     }
-    async checkAndRunAutoCarryOver() {
+    checkAndRunAutoCarryOver() {
+        if (this._autoCarryPromise) return this._autoCarryPromise;
+        // 新同步正在落库时，结转先等它结束；同步的预检查尚未进入 apply 阶段，不互等。
+        if (this._ledgerSyncPromise && ['apply', 'persist'].includes(this._ledgerSyncStage && this._ledgerSyncStage.phase)) {
+            return this._ledgerSyncPromise.then(() => this.checkAndRunAutoCarryOver());
+        }
+        this._autoCarryPromise = Promise.resolve().then(() => this._runAutoCarryOver()).finally(() => { this._autoCarryPromise = null; });
+        return this._autoCarryPromise;
+    }
+    async _runAutoCarryOver() {
         if (this.autoCarryRunning) return false;
         if (!this.isAutoCarryOn()) { this.updateAutoCarryStatus(); return false; }   // 开关关闭:不自动结转,也不补做
         const boundaryDate = carryBoundaryDateStr(new Date(), this.getAutoCarryTime());
@@ -2247,16 +2259,22 @@ class FinanceApp {
         }
     }
     /* 把实际总现金(Caja 现金 + 实际库存)交给现金箱,作为它的理论库存;为 0 不推送 */
-    pushTheoretical() {
+    pushTheoretical({ requireStock = false, silent = false } = {}) {
+        const stock = this.data.actual_stock;
+        if (requireStock && (stock === '' || stock === null || stock === undefined || (typeof stock === 'string' && !stock.trim()) || !Number.isFinite(Number(stock)))) {
+            this.showToast('面值已自动复制,但实际库余未填写：请先填写实际库余,再点「设为现金箱理论库存」', 'warning', 8000);
+            return false;
+        }
         const g = Calc.getReportValues(this.data, this.cajaHistory).actualG;
-        const v = Math.round(g + num(this.data.actual_stock));
-        if (!v) { this.showToast('实际总现金为 0,不推送', 'warning'); return; }
+        const v = Math.round(g + num(stock));
+        if (!v) { this.showToast('实际总现金为 0,不推送', 'warning'); return false; }
         try {
             const t = new Date(), p = n => String(n).padStart(2, '0');
             localStorage.setItem('caja-theoretical-push-v1', JSON.stringify({ value: v, seq: Date.now(), at: `${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}` }));
-            this.showToast(`已设为现金箱理论库存:${v.toLocaleString()}`, 'success');
+            if (!silent) this.showToast(`已设为现金箱理论库存:${v.toLocaleString()}`, 'success');
             this.refreshCajaGrandTotal();
-        } catch (e) { this.showToast('写入失败', 'error'); }
+            return true;
+        } catch (e) { this.showToast('写入失败', 'error'); return false; }
     }
     refreshCajaGrandTotal() {
         const el = $('caja-actual-g-total');
@@ -2265,7 +2283,7 @@ class FinanceApp {
         const all = $('caja-actual-all-total'); if (all) all.textContent = fmt(g + num(this.data.actual_stock));
         const ps = $('cgt-push-state');
         if (ps) { try { const o = JSON.parse(localStorage.getItem('caja-theoretical-push-v1') || 'null'); ps.textContent = o ? `上次 ${o.at} · ${Number(o.value).toLocaleString()}` : ''; } catch (e) { ps.textContent = ''; } }
-        const inp = $('actual_stock'); if (inp && document.activeElement !== inp) inp.value = this.data.actual_stock ? this.data.actual_stock : '';
+        const inp = $('actual_stock'); if (inp && document.activeElement !== inp) inp.value = this.data.actual_stock ?? '';
     }
     // ===== 统一面值清点面板 =====
     renderCentralPanel() {
@@ -2648,7 +2666,7 @@ class FinanceApp {
         this._updateCentralTotal();
         this.renderPasteLog(this.centralTarget);
     }
-    confirmCentralCount() {
+    async confirmCentralCount() {
         const cajaIdx = this.centralTarget;
         this._ensureFinalCountState();
         if (this.isCajaFinalDone(cajaIdx)) {
@@ -2681,8 +2699,13 @@ class FinanceApp {
         this.updateCajaPreview(cajaIdx); this.updateSessionPanel(cajaIdx);
         this.updateFinalCountUI();
         this.showToast(isFinalCount ? `Caja ${cajaIdx + 1} 今日最终清点已完成` : `Caja ${cajaIdx + 1} 清点已确认: 合计 +${fmt(total)}`, 'success');
-        if (isFinalCount) this._autoCopyLastCaja(cajaIdx, pending);
-        this.debouncedSave(); this.updateGlobalStatus();
+        this.updateGlobalStatus();
+        if (isFinalCount) {
+            // 最终记录先静默落库；否则自动保存 toast 会立刻盖掉「实际库余未填」提醒。
+            const saved = await this.saveToStorage({ silent: true });
+            if (saved) this._autoCopyLastCaja(cajaIdx, pending);
+            else this.showToast('最终清点尚未保存成功,未自动复制或设置理论库存,请先保存到本地', 'error', 8000);
+        } else this.debouncedSave();
         if ($('tab-report').classList.contains('active')) { this.generateReport(); }
     }
     /* 自动复制:四台 Caja 今日最终清点全部完成时,复制"最后完成的那一台"的最后一次本次张数 */
@@ -2700,10 +2723,11 @@ class FinanceApp {
             if (!part.every((on, i) => !on || (this.data.caja_final_count_dates || [])[i] === todayStr())) return; // 参与的几台还没全部完成
             const counts = CASH_FACES.map((_, f) => pending[f] || 0);
             if (!counts.some(n => n > 0)) return;
-            localStorage.removeItem('caja-denomination-clipboard-v1');
             localStorage.setItem('caja-denomination-clipboard-v1', JSON.stringify(this._denominationPayload(counts, `财务系统 Caja ${cajaIdx + 1} 最后一次清点(自动)`)));
-            this.showToast(`已自动复制 Caja ${cajaIdx + 1} 最后一次清点(覆盖了上次的复制)`, 'success', 4500);
-        } catch (e) {}
+            if (this.pushTheoretical({ requireStock: true, silent: true })) {
+                this.showToast(`已自动复制 Caja ${cajaIdx + 1} 最后一次清点,并设为现金箱理论库存`, 'success', 5000);
+            }
+        } catch (e) { this.showToast('自动复制失败,请手动复制面值', 'error', 6000); }
     }
     // ===== 历史清点记录编辑 =====
     openHistoryEdit(cajaIdx, recIdx) {
@@ -3084,7 +3108,7 @@ class FinanceApp {
     }
     handleBaseNav(e, currentKey) { if (e.key !== 'Enter') return; e.preventDefault(); this.updateBase(currentKey, e.target.value); const baseKeys = ['f_exp', 'b_last', 'k_vault']; const idx = baseKeys.indexOf(currentKey); if (idx >= 0 && idx < baseKeys.length - 1) { const nextEl = $(baseKeys[idx + 1]); if (nextEl) nextEl.focus(); } }
     // 统一的字段更新流程：解析 → 存值 → 回写表达式结果 → 保存 → 刷新
-    updateField(key, value, { forbidNegative = false, after = () => {} } = {}) { const parsed = Calc.parseSum(value); if (forbidNegative && parsed < 0) { this.showToast('今日支出不能为负数', 'error'); return; } this.data[key] = parsed; this.debouncedSave(); if (value && value.toString().includes(' ')) { const el = $(key); if (el) el.value = this.data[key]; } after(); }
+    updateField(key, value, { forbidNegative = false, after = () => {} } = {}) { const parsed = Calc.parseSum(value); if (forbidNegative && parsed < 0) { this.showToast('今日支出不能为负数', 'error'); return; } this.data[key] = key === 'actual_stock' && !String(value ?? '').trim() ? '' : parsed; this.debouncedSave(); if (value && value.toString().includes(' ')) { const el = $(key); if (el) el.value = this.data[key]; } after(); }
     updateBase(key, value) { this.updateField(key, value, { forbidNegative: key === 'f_exp', after: () => this.updateGlobalStatus() }); }
     isProjectCompleted(proj) {
         const hasAnyRealData = proj.keys.some(k => hasValue(this.data[k]));
@@ -3115,31 +3139,57 @@ class FinanceApp {
     }
     handlePlatformNav(e, currentKey) { if (e.key !== 'Enter') return; e.preventDefault(); if (currentKey === 'white_list' || currentKey === 'black_k_list') { } else { this.updatePlatform(currentKey, e.target.value); } const nextKey = this.getNextActivePlatformKey(currentKey); if (nextKey) { let targetEl = null; if (nextKey === 'white_list') { targetEl = $('whiteInput'); } else if (nextKey === 'black_k_list') { targetEl = $('blackInput'); } else { targetEl = $(nextKey); } focusAndScroll(targetEl); } else { this.showToast('平台项目录入完成', 'success'); } }
     updatePlatform(key, value) { this.updateField(key, value, { after: () => { this.refreshPlatformPreview(); this.refreshProjectStatusUI(); } }); }
-    /* 领取记账系统推送的支出/实际库余(按 seq 只处理一次;非今天的日期只标记不应用) */
+    /* 一包六项先更新、一次落库，成功后才确认领取。失败保留待领，返回页面可重试。 */
     claimLedgerSync() {
-        if (!this.dataLoaded) return;
-        let o = null;
-        try { o = JSON.parse(localStorage.getItem('ledger-sync-v1') || 'null'); } catch (e) { return; }
-        if (!o || !o.seq) return;
-        let claimed = null;
-        try { claimed = localStorage.getItem('finance-ledger-claimed-seq'); } catch (e) { return; }
-        if (claimed !== null && Number(o.seq) === Number(claimed)) return;
-        try { localStorage.setItem('finance-ledger-claimed-seq', String(o.seq)); } catch (e) {}
-        if (o.date !== todayStr()) { this.showToast('记账页同步的是 ' + o.date + ' 的数据,不是今天,已忽略', 'warning'); return; }
+        if (!this.dataLoaded) return Promise.resolve(false);
+        if (this._ledgerSyncPromise) return this._ledgerSyncPromise;
+        let o;
+        try { o = JSON.parse(localStorage.getItem('ledger-sync-v1') || 'null'); } catch (e) { return Promise.resolve(false); }
+        if (!o || !o.seq) return Promise.resolve(false);
+        const seq = String(o.seq);
+        const storeId = window.CajaStores ? CajaStores.current.id : 'default';
+        if (o.storeId && o.storeId !== storeId) return Promise.resolve(false);
+        if (localStorage.getItem('finance-ledger-claimed-seq') === seq) return Promise.resolve(true);
+        if (o.date !== todayStr()) { this.showToast('记账页同步的是 ' + o.date + ' 的数据,不是今天,已忽略', 'warning'); return Promise.resolve(false); }
         const names = { f_exp: '今日支出', orange_c: 'pago24 支出', dni_c1: 'DNI支出', vtpay_c1: 'Vtpay支出', merc_c2: 'Mercado支出', actual_stock: '实际库余' };
         const vals = o.values || {};
-        const done = [];
-        Object.keys(names).forEach((key) => {
-            if (vals[key] === undefined || vals[key] === null) return;
-            const v = String(vals[key]);
-            if (key === 'f_exp') this.updateBase(key, v);
-            else if (key === 'orange_c' || key === 'dni_c1' || key === 'vtpay_c1' || key === 'merc_c2') this.updatePlatform(key, v);
-            else this.updateField(key, v, { after: () => this.refreshCajaGrandTotal() });
-            const el = $(key);
-            if (el) el.value = v;
-            done.push(names[key]);
+        const keys = Object.keys(names).filter(key => vals[key] !== undefined && vals[key] !== null);
+        if (!keys.length || keys.some(key => typeof vals[key] !== 'number' || !Number.isFinite(vals[key]) || (key === 'f_exp' && vals[key] < 0))) {
+            this.showToast('记账同步数据无效,未应用', 'error'); return Promise.resolve(false);
+        }
+        const run = async () => {
+            this._ledgerSyncStage = { phase: 'wait-carry', storeId, seq };
+            // 切店首次打开可能先补做昨日结转；必须等归档/清空完成，再领今天的数据。
+            await this.checkAndRunAutoCarryOver();
+            if (this.isAutoCarryOn() && this.data.last_auto_carryover_date < carryBoundaryDateStr(new Date(), this.getAutoCarryTime())) {
+                throw new Error('carry-over not completed');
+            }
+            if (o.date !== todayStr()) return false;
+            this._ledgerSyncStage.phase = 'apply';
+            // 不经逐字段 updateField：它会触发多次保存/重绘，尚未应用 actual_stock 就已写出中间态。
+            keys.forEach(key => {
+                this.data[key] = vals[key];
+                const el = $(key); if (el) el.value = String(vals[key]);
+            });
+            this.refreshPlatformPreview();
+            this.updateGlobalStatus();
+            this._ledgerSyncStage.phase = 'persist';
+            if (!await this.saveToStorage({ silent: true })) throw new Error('ledger sync save failed');
+            localStorage.setItem('finance-ledger-claimed-seq', seq);
+            this._ledgerSyncStage.phase = 'acknowledged';
+            this.showToast('已从记账系统同步:' + keys.map(key => names[key]).join('、'), 'success');
+            return true;
+        };
+        this._ledgerSyncPromise = run().catch(() => {
+            this._ledgerSyncStage.phase = 'failed';
+            this.showToast('记账同步尚未保存成功,请返回财务页重试', 'error', 6000);
+            return false;
+        }).finally(() => {
+            this._ledgerSyncPromise = null;
+            // 在保存途中又收到一包时，串行领取最新包，不能丢掉第二次点击。
+            try { const latest = JSON.parse(localStorage.getItem('ledger-sync-v1') || 'null'); if (latest && latest.seq && String(latest.seq) !== seq) this.claimLedgerSync(); } catch (e) {}
         });
-        this.showToast('已从记账系统同步:' + done.join('、'), 'success');
+        return this._ledgerSyncPromise;
     }
     refreshProjectStatusUI() {
         PLATFORM_PROJECTS_CONFIG.forEach(proj => { const completed = this.isProjectCompleted(proj); proj.keys.forEach(k => { const inputEl = $(k); if (inputEl) { inputEl.classList.toggle('project-completed', completed); } }); });
