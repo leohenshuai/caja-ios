@@ -1439,7 +1439,7 @@
     <div id="tab-carry" class="tab-content">
         <div class="section">
             <div class="section-title">📋 清点自动复制</div>
-            <label class="auto-copy-row"><span><strong>最后一台清点完成后自动复制</strong><small>下面勾选的 Caja 今日最终清点都完成时,自动复制最后完成那台的最后一次张数（覆盖上次复制）,并将实际总现金设为现金箱理论库存；实际库余未填时只复制并提醒,填写 0 也算有效</small></span><input type="checkbox" id="autoCopyToggle" onchange="app.toggleAutoCopy(this.checked)"></label>
+            <label class="auto-copy-row"><span><strong>最后一台清点完成后自动复制</strong><small>下面勾选的 Caja 今日最终清点都完成时,自动复制最后完成那台的最后一次张数（覆盖上次复制）,并将实际总现金设为现金箱理论库存；实际库余未填或为 0 时只复制并提醒,不设置理论库存</small></span><input type="checkbox" id="autoCopyToggle" onchange="app.toggleAutoCopy(this.checked)"></label>
             <div class="ac-chips"><span class="ac-lab">参与的 Caja<small>不常用的那台取消勾选</small></span><div class="ac-row">
                 <label class="ac-chip"><input type="checkbox" onchange="app.toggleAutoCopyCaja(0,this.checked)">C1</label>
                 <label class="ac-chip"><input type="checkbox" onchange="app.toggleAutoCopyCaja(1,this.checked)">C2</label>
@@ -2261,8 +2261,8 @@ class FinanceApp {
     /* 把实际总现金(Caja 现金 + 实际库存)交给现金箱,作为它的理论库存;为 0 不推送 */
     pushTheoretical({ requireStock = false, silent = false } = {}) {
         const stock = this.data.actual_stock;
-        if (requireStock && (stock === '' || stock === null || stock === undefined || (typeof stock === 'string' && !stock.trim()) || !Number.isFinite(Number(stock)))) {
-            this.showToast('面值已自动复制,但实际库余未填写：请先填写实际库余,再点「设为现金箱理论库存」', 'warning', 8000);
+        if (requireStock && (stock === '' || stock === null || stock === undefined || (typeof stock === 'string' && !stock.trim()) || !Number.isFinite(Number(stock)) || Number(stock) === 0)) {
+            this.showToast('面值已自动复制,但实际库余未填写或为 0：请先填写有效的非零实际库余,再点「设为现金箱理论库存」', 'warning', 8000);
             return false;
         }
         const g = Calc.getReportValues(this.data, this.cajaHistory).actualG;

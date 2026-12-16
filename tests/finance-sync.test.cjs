@@ -53,12 +53,12 @@ test('final selected caja copies denomination and pushes same grand total as man
  assert.deepEqual(JSON.parse(h.store.get('caja-denomination-clipboard-v1')).counts,[1,2,3,4,5,6,7,8]);
  assert.equal(JSON.parse(h.store.get('caja-theoretical-push-v1')).value,8700500);
 });
-for(const stock of ['',null,undefined,'  ','NaN'])test('missing/invalid stock '+String(stock)+' copies but does not replace old inventory',()=>{
+for(const stock of ['',null,undefined,'  ','NaN',0,'0','0.00'])test('missing/invalid stock '+String(stock)+' copies but does not replace old inventory',()=>{
  const h=setup();h.app.data.actual_stock=stock;h.store.set('caja-theoretical-push-v1','old');h.app._autoCopyLastCaja(3,[1]);
  assert.ok(h.store.has('caja-denomination-clipboard-v1'));assert.equal(h.store.get('caja-theoretical-push-v1'),'old');assert.match(h.toasts.at(-1)[0],/实际库余未填写/);
 });
-test('explicit zero stock is valid, while clearing input preserves blank',()=>{
- const h=setup();h.app.updateField('actual_stock','0');assert.equal(h.app.data.actual_stock,0);h.app._autoCopyLastCaja(3,[1]);assert.equal(JSON.parse(h.store.get('caja-theoretical-push-v1')).value,6257800);
+test('explicit zero stock remains blocked, while clearing input preserves blank',()=>{
+ const h=setup();h.app.updateField('actual_stock','0');assert.equal(h.app.data.actual_stock,0);h.app._autoCopyLastCaja(3,[1]);assert.equal(h.store.has('caja-theoretical-push-v1'),false);assert.ok(h.store.has('caja-denomination-clipboard-v1'));assert.match(h.toasts.at(-1)[0],/为 0/);
  h.app.updateField('actual_stock','');assert.equal(h.app.data.actual_stock,'');
 });
 test('disabled toggle, unfinished selected caja or excluded completing caja never auto pushes',()=>{

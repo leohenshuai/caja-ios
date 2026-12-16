@@ -33,12 +33,12 @@
 - 所勾选 Caja 今日最终清点都完成后，最后完成那台的本次面值先随最终记录静默保存，然后自动复制。
 - 实际库余已填时，复用图三按钮原函数，推送「实际 Caja 现金 + 实际库余」。截图数值验证：6257800 + 2442700 = 8700500。
 - 实际库余为空时仍复制面值，但不写理论库存，保留原值，并提示 8 秒：请填写实际库余后点设为现金箱理论库存。
-- 显式填 0 算有效；清空输入保持空串，不被计算函数转成 0。
+- [用户更正 2026-12-15 23:29] 空值及 0 都不算自动设置理论库存的有效库余：只复制面值并提醒，不覆盖理论库存。此前将显式 0 算有效的实现已改正；清空仍保持空串。
 - 最终保存失败不执行自动复制/库存推送；提示先保存。自动保存 toast 不再盖掉缺库余提醒。
 - 仍保持原按钮「实际总现金为 0 不推送」规则。
 
 ## 验证
-- `node --test tests/finance-sync.test.cjs tests/ledger-entry.test.cjs`：31 passed，0 failed。
+- `node --test tests/finance-sync.test.cjs tests/ledger-entry.test.cjs`：34 passed，0 failed。
 - `node tests/store-scope.test.cjs`：PASS（默认兼容、A/B local/session/IDB 隔离、事件、备份身份等）。
 - 账本 3 段 / 财务 5 段内联 JS 语法检查通过；`git diff --check` 通过。
 - 真实 WebKit：旧日结转竞争修复后六项 model/DOM/数据库一致；保存失败不确认，pageshow 重试成功；A→B 点击一次同步，B 实际库余 777，切回 A 仍为 A 的独立值。
