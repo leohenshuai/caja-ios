@@ -7,14 +7,14 @@ function part(a,b){const start=html.indexOf(a);assert.ok(start>=0,a);const end=h
 const source='class Subject {\n'+
 part('    claimLedgerSync() {','    refreshProjectStatusUI()')+
 part('    checkAndRunAutoCarryOver() {','    async archiveCurrentDay(')+
-part('    pushTheoretical({','    // ===== 统一面值清点面板')+
+part('    captureActualStock(value) {','    // ===== 统一面值清点面板')+
 part('    _autoCopyEnabled() {','    // ===== 历史清点记录编辑')+
 part('    updateField(key,','    updateBase(')+'\n}; globalThis.Subject=Subject;';
 const today='2026-12-15',tick=()=>new Promise(r=>setImmediate(r));
 function setup(){
  const store=new Map(),elements={},toasts=[],snapshots=[];
  const noop=()=>{};
- const ctx=vm.createContext({window:{CajaStores:{current:{id:'A'}}},CajaStores:{current:{id:'A'}},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)},todayStr:()=>today,carryBoundaryDateStr:()=>today,CASH_FACES:[200,100,500,1000,2000,10000,20000,1],num:v=>Number(v)||0,Calc:{getReportValues:d=>({actualG:d.cash||6257800}),parseSum:v=>Number(v)||0},$:id=>elements[id]??(elements[id]={value:'',textContent:''}),document:{activeElement:null,querySelector:()=>null},console});
+ const ctx=vm.createContext({window:{CajaStores:{current:{id:'A'}}},CajaStores:{current:{id:'A'}},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)},todayStr:()=>today,carryBoundaryDateStr:()=>today,CASH_FACES:[200,100,500,1000,2000,10000,20000,1],num:v=>Number(v)||0,Calc:{getReportValues:d=>({actualG:d.cash||6257800}),parseSum:v=>String(v??'').trim() ? (Number(String(v).replace(/,/g,''))||0) : ''},$:id=>elements[id]??(elements[id]={value:'',textContent:''}),document:{activeElement:null,querySelector:()=>null},console});
  vm.runInContext(source,ctx);
  const app=new ctx.Subject();app.data={actual_stock:'',cash:6257800,caja_final_count_dates:[today,today,today,today]};app.cajaHistory=[];app.dataLoaded=true;
  let saves=0,save=async()=>true;
@@ -98,8 +98,35 @@ for(const saved of [true,false])test('full final-count entry waits for silent pe
  a.clearCentral=()=>a.pendingCounts[3].fill(0);a.isCajaFinalDone=()=>false;
  let resume;h.setSave(()=>new Promise(r=>resume=r));
  const code=part('    async confirmCentralCount() {','    /* 自动复制:');
- const ctx=vm.createContext({calcCountsTotal:v=>v.reduce((s,n)=>s+n,0),timeStamp:()=> '23:00',CASH_FACES:[200,100,500,1000,2000,10000,20000,1],todayStr:()=>today,emptySettleAccum:()=>({200:0,100:0,500:0}),$:()=>({classList:{contains:()=>false}}),fmt:String});
+ const ctx=vm.createContext({calcCountsTotal:v=>v.reduce((s,n)=>s+n,0),timeStamp:()=> '23:00',CASH_FACES:[200,100,500,1000,2000,10000,20000,1],todayStr:()=>today,emptySettleAccum:()=>({200:0,100:0,500:0}),document:{activeElement:null},$:()=>({classList:{contains:()=>false}}),fmt:String});
  const fn=vm.runInContext('({'+code+'}).confirmCentralCount',ctx);const p=fn.call(a);await tick();assert.equal(h.store.has('caja-denomination-clipboard-v1'),false);resume(saved);await p;
  assert.equal(h.store.has('caja-denomination-clipboard-v1'),saved);
  if(saved)assert.match(h.toasts.at(-1)[0],/实际库余未填写/);else assert.match(h.toasts.at(-1)[0],/尚未保存成功/);
+});
+
+test('formatted nonzero stock is parsed like the finance totals and permits automatic push',()=>{
+ const h=setup();h.app.data.actual_stock='2,442,700';h.app._autoCopyLastCaja(3,[1]);
+ assert.equal(JSON.parse(h.store.get('caja-theoretical-push-v1')).value,8700500);
+ assert.equal(JSON.parse(h.store.get('caja-final-auto-status-v1')).phase,'pushed');
+});
+test('real input handler captures nonzero stock before change or blur',()=>{
+ const h=setup();h.app.data.actual_stock='';h.app.captureActualStock('2,442,700');h.app._autoCopyLastCaja(3,[1]);
+ assert.equal(h.app.data.actual_stock,2442700);assert.equal(JSON.parse(h.store.get('caja-theoretical-push-v1')).value,8700500);
+});
+test('missing/zero stock produces persisted visible blocked stage, not a stale success',()=>{
+ const h=setup();for(const value of ['',0,'0.00']){h.app.captureActualStock(value);h.app._autoCopyLastCaja(3,[1]);const s=JSON.parse(h.store.get('caja-final-auto-status-v1'));assert.equal(s.phase,'blocked-stock');assert.match(h.elements['cgt-auto-state'].textContent,/未设置理论库存/);}
+});
+test('theoretical write failure remains distinguishable from clipboard success',()=>{
+ const h=setup();h.app.data.actual_stock=9;const set=h.store.set.bind(h.store);h.store.set=(k,v)=>{if(k==='caja-theoretical-push-v1')throw Error('quota');return set(k,v);};h.app._autoCopyLastCaja(3,[1]);
+ assert.ok(h.store.has('caja-denomination-clipboard-v1'));assert.equal(JSON.parse(h.store.get('caja-final-auto-status-v1')).phase,'push-failed');
+});
+test('non-eligible final counts persist a reason instead of silent return',()=>{
+ const h=setup();h.app.data.caja_final_count_dates[0]=null;h.app._autoCopyLastCaja(3,[1]);assert.equal(JSON.parse(h.store.get('caja-final-auto-status-v1')).phase,'waiting');
+ h.store.set('caja-auto-copy-last-v1','0');h.app._autoCopyLastCaja(3,[1]);assert.equal(JSON.parse(h.store.get('caja-final-auto-status-v1')).phase,'disabled');
+});
+test('actual_stock markup synchronizes input without waiting for change event',()=>{
+ assert.match(html,/id="actual_stock"[^>]*oninput="app.captureActualStock\(this.value\)"/);
+});
+test('persisted blocked status remains visible after reopening finance page',()=>{
+ const h=setup();h.app.data.actual_stock=0;h.app._autoCopyLastCaja(3,[1]);h.app._finalAutoStatus=null;h.elements['cgt-auto-state'].textContent='';h.app._renderFinalAutoStatus();assert.match(h.elements['cgt-auto-state'].textContent,/实际库余为空、无效或为 0/);
 });

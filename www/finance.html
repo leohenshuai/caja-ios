@@ -1031,9 +1031,10 @@
         <details class="caja-grand-total" id="cgt-box" aria-live="polite" ontoggle="try{localStorage.setItem('cgt-open-v1',this.open?'1':'0')}catch(e){}">
             <summary class="cgt-head"><span class="cgt-l">💵 实际总caja现金</span><b class="cgt-v" id="caja-actual-g-total">0</b><em class="cgt-arrow">›</em></summary>
             <div class="cgt-body">
-                <label class="cgt-line"><span class="cgt-l">📦 实际库余<small>手动输入</small></span><input type="text" id="actual_stock" class="cgt-input" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="0" onchange="app.updateField('actual_stock', this.value, { after: () => app.refreshCajaGrandTotal() })"></label>
+                <label class="cgt-line"><span class="cgt-l">📦 实际库余<small>手动输入</small></span><input type="text" id="actual_stock" class="cgt-input" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="0" oninput="app.captureActualStock(this.value)" onchange="app.updateField('actual_stock', this.value, { after: () => app.refreshCajaGrandTotal() })"></label>
                 <div class="cgt-total"><span class="cgt-tl">💰 实际总现金</span><b class="cgt-tv" id="caja-actual-all-total">0</b></div>
                 <button type="button" class="cgt-push" id="cgt-push" onclick="app.pushTheoretical()"><span>📤 设为现金箱理论库存</span><small id="cgt-push-state"></small></button>
+                <small id="cgt-auto-state" role="status" aria-live="polite" style="display:block;margin-top:8px;line-height:1.5;overflow-wrap:anywhere"></small>
             </div>
         </details>
         <script>try{if(localStorage.getItem('cgt-open-v1')==='1')document.getElementById('cgt-box').open=true}catch(e){}</script>
@@ -2259,22 +2260,51 @@ class FinanceApp {
         }
     }
     /* 把实际总现金(Caja 现金 + 实际库存)交给现金箱,作为它的理论库存;为 0 不推送 */
+    captureActualStock(value) {
+        // 输入事件先同步 model，不等 change/blur；最终清点之前才统一落库。
+        this.data.actual_stock = String(value ?? '').trim() ? Calc.parseSum(value) : '';
+        this.refreshCajaGrandTotal();
+    }
+    _setFinalAutoStage(phase, reason) {
+        const status = { version: 1, phase, reason, at: Date.now(), date: todayStr() };
+        this._finalAutoStatus = status;
+        try { localStorage.setItem('caja-final-auto-status-v1', JSON.stringify(status)); } catch (e) {}
+        this._renderFinalAutoStatus();
+    }
+    _renderFinalAutoStatus() {
+        const el = $('cgt-auto-state'); if (!el) return;
+        try {
+            const s = this._finalAutoStatus || JSON.parse(localStorage.getItem('caja-final-auto-status-v1') || 'null');
+            el.textContent = s ? '最终清点联动 · ' + new Date(s.at).toLocaleString() + ' · ' + s.reason : '';
+        } catch (e) { el.textContent = ''; }
+    }
     pushTheoretical({ requireStock = false, silent = false } = {}) {
-        const stock = this.data.actual_stock;
-        if (requireStock && (stock === '' || stock === null || stock === undefined || (typeof stock === 'string' && !stock.trim()) || !Number.isFinite(Number(stock)) || Number(stock) === 0)) {
+        // 当前库余输入尚未失焦时，按钮/自动联动都应取本次可见输入，而非旧 model。
+        const input = $('actual_stock');
+        if (input && document.activeElement === input) this.captureActualStock(input.value);
+        const rawStock = this.data.actual_stock;
+        const stock = Calc.parseSum(rawStock);
+        if (requireStock && (stock === '' || stock === null || stock === undefined || !Number.isFinite(Number(stock)) || Number(stock) === 0)) {
+            this._setFinalAutoStage('blocked-stock', '面值已复制；实际库余为空、无效或为 0，未设置理论库存');
             this.showToast('面值已自动复制,但实际库余未填写或为 0：请先填写有效的非零实际库余,再点「设为现金箱理论库存」', 'warning', 8000);
             return false;
         }
         const g = Calc.getReportValues(this.data, this.cajaHistory).actualG;
         const v = Math.round(g + num(stock));
-        if (!v) { this.showToast('实际总现金为 0,不推送', 'warning'); return false; }
+        if (!v || !Number.isFinite(v)) {
+            if (requireStock) this._setFinalAutoStage('blocked-total', '面值已复制；实际总现金为零或无效，未设置理论库存');
+            this.showToast('实际总现金为 0 或无效,不推送', 'warning'); return false;
+        }
         try {
             const t = new Date(), p = n => String(n).padStart(2, '0');
             localStorage.setItem('caja-theoretical-push-v1', JSON.stringify({ value: v, seq: Date.now(), at: `${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}` }));
             if (!silent) this.showToast(`已设为现金箱理论库存:${v.toLocaleString()}`, 'success');
             this.refreshCajaGrandTotal();
             return true;
-        } catch (e) { this.showToast('写入失败', 'error'); return false; }
+        } catch (e) {
+            if (requireStock) this._setFinalAutoStage('push-failed', '面值已复制；理论库存推送写入失败，请重试');
+            this.showToast('理论库存写入失败,请重试', 'error', 8000); return false;
+        }
     }
     refreshCajaGrandTotal() {
         const el = $('caja-actual-g-total');
@@ -2284,6 +2314,7 @@ class FinanceApp {
         const ps = $('cgt-push-state');
         if (ps) { try { const o = JSON.parse(localStorage.getItem('caja-theoretical-push-v1') || 'null'); ps.textContent = o ? `上次 ${o.at} · ${Number(o.value).toLocaleString()}` : ''; } catch (e) { ps.textContent = ''; } }
         const inp = $('actual_stock'); if (inp && document.activeElement !== inp) inp.value = this.data.actual_stock ?? '';
+        this._renderFinalAutoStatus();
     }
     // ===== 统一面值清点面板 =====
     renderCentralPanel() {
@@ -2667,6 +2698,8 @@ class FinanceApp {
         this.renderPasteLog(this.centralTarget);
     }
     async confirmCentralCount() {
+        const stockInput = $('actual_stock');
+        if (stockInput && document.activeElement === stockInput) this.captureActualStock(stockInput.value);
         const cajaIdx = this.centralTarget;
         this._ensureFinalCountState();
         if (this.isCajaFinalDone(cajaIdx)) {
@@ -2702,9 +2735,13 @@ class FinanceApp {
         this.updateGlobalStatus();
         if (isFinalCount) {
             // 最终记录先静默落库；否则自动保存 toast 会立刻盖掉「实际库余未填」提醒。
+            this._setFinalAutoStage('saving', '最终清点已确认，正在保存');
             const saved = await this.saveToStorage({ silent: true });
             if (saved) this._autoCopyLastCaja(cajaIdx, pending);
-            else this.showToast('最终清点尚未保存成功,未自动复制或设置理论库存,请先保存到本地', 'error', 8000);
+            else {
+                this._setFinalAutoStage('save-failed', '最终清点保存失败，尚未自动复制或设置理论库存');
+                this.showToast('最终清点尚未保存成功,未自动复制或设置理论库存,请先保存到本地', 'error', 8000);
+            }
         } else this.debouncedSave();
         if ($('tab-report').classList.contains('active')) { this.generateReport(); }
     }
@@ -2716,18 +2753,25 @@ class FinanceApp {
     toggleAutoCopy(on) { try { localStorage.setItem('caja-auto-copy-last-v1', on ? '1' : '0'); } catch (e) {} this.showToast(on ? '已开启:最后一台清点完成后自动复制' : '已关闭自动复制', on ? 'success' : 'warning'); }
     _autoCopyLastCaja(cajaIdx, pending) {
         try {
-            if (!this._autoCopyEnabled()) return;
+            if (!this._autoCopyEnabled()) { this._setFinalAutoStage('disabled', '自动复制开关已关闭'); return; }
             const part = this._autoCopyCajas();
-            if (!part[cajaIdx]) return; // 刚完成的这台不参与
-            if (!part.some(Boolean)) return;
-            if (!part.every((on, i) => !on || (this.data.caja_final_count_dates || [])[i] === todayStr())) return; // 参与的几台还没全部完成
+            if (!part[cajaIdx]) { this._setFinalAutoStage('excluded', '本台未参与自动复制'); return; }
+            if (!part.every((on, i) => !on || (this.data.caja_final_count_dates || [])[i] === todayStr())) {
+                this._setFinalAutoStage('waiting', '仍有参与的 Caja 未完成今日最终清点'); return;
+            }
             const counts = CASH_FACES.map((_, f) => pending[f] || 0);
-            if (!counts.some(n => n > 0)) return;
+            if (!counts.some(n => n > 0)) { this._setFinalAutoStage('empty-counts', '本次没有可复制的面值张数'); return; }
+            this._setFinalAutoStage('copying', '最终清点已保存，正在复制面值');
             localStorage.setItem('caja-denomination-clipboard-v1', JSON.stringify(this._denominationPayload(counts, `财务系统 Caja ${cajaIdx + 1} 最后一次清点(自动)`)));
+            this._setFinalAutoStage('copied', '面值已复制，正在检查库余并推送理论库存');
             if (this.pushTheoretical({ requireStock: true, silent: true })) {
+                this._setFinalAutoStage('pushed', '面值已复制，现金箱理论库存已推送');
                 this.showToast(`已自动复制 Caja ${cajaIdx + 1} 最后一次清点,并设为现金箱理论库存`, 'success', 5000);
             }
-        } catch (e) { this.showToast('自动复制失败,请手动复制面值', 'error', 6000); }
+        } catch (e) {
+            this._setFinalAutoStage('failed', '自动联动异常，请检查复制和理论库存后手动重试');
+            this.showToast('自动联动失败,请检查面值复制及理论库存状态', 'error', 8000);
+        }
     }
     // ===== 历史清点记录编辑 =====
     openHistoryEdit(cajaIdx, recIdx) {
