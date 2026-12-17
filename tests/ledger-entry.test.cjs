@@ -83,3 +83,11 @@ for(const mode of ['false','throw'])test('failed save ('+mode+') preserves input
  h.setWrite(async()=>true);await h.ctx.saveEntry('cash');assert.equal(h.state.entries.length,2);assert.equal(h.saveCalls,2);
 });
 test('unrelated keys do not submit',()=>{const h=setup();h.fill();h.fire(h.document,'keydown',h.ids['cash-amt'],{key:'Escape'});assert.equal(h.saveCalls,0);});
+
+test('temporary fx ripple during press does not replace the dock button',async()=>{
+ const h=setup();h.ctx.renderTabs();h.fill();const dock=h.ids['lg-dock'],btn=dock.children[1];
+ h.fire(dock,'pointerdown',btn);dock._html=dock._html.replace('</button>','<span class="fx-btn-ripple"></span></button>');
+ h.ctx.renderTabs();assert.equal(dock.children[1],btn);assert.equal(h.saveCalls,0);
+ h.fire(dock,'click',btn);await tick();assert.equal(h.saveCalls,1);
+ assert.equal(h.ctx.saveEntry.stages.map(e=>e.stage).join(','),'down,submit,writing,saved');
+});

@@ -1530,7 +1530,11 @@ function renderTabs() {
         '<button type="button" class="bb-save primary bb-wide" data-docksave="1"><span>✏️</span><span>记一笔</span></button>' :
         bb('words', 'bb-words danger bb-col bb-solo', '<span>🏷️</span><span>匹配词</span>');
     // 同一布局保留按钮身份，避免按下到 click 之间 renderAll 将目标移出 DOM。
-    if (dock.innerHTML !== dockHtml) dock.innerHTML = dockHtml;
+    // fx.js 按下时临时插入水波纹，实际 DOM 不能作为布局比较依据。
+    if (dock._layoutSource !== dockHtml) {
+        dock.innerHTML = dockHtml;
+        dock._layoutSource = dockHtml;
+    }
     // tabs-glass.js 的滑块依赖 .tab/.tab.active,生成后触发它原来的 resize 刷新
     try { window.dispatchEvent(new Event('resize')); } catch (e) {}
 }
@@ -1960,7 +1964,13 @@ function pickCalDate(ds) {
 /* ================= 记账 ================= */
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6).padEnd(4, '0').slice(0, 4); }
 let entrySaving = false;
+function entryStage(stage) {
+    const log = saveEntry.stages || (saveEntry.stages = []);
+    log.push({ stage, at: Date.now() });
+    if (log.length > 24) log.shift();
+}
 async function saveEntry(book) {
+    entryStage('submit');
     // click 与数字键盘 Enter 共用提交锁；存储异步完成前不可重复记账。
     if (entrySaving || !bookOf(book) || !state.form[book]) return;
     const amtEl = $(eid(book, 'amt')), noteEl = $(eid(book, 'note'));
@@ -1970,6 +1980,7 @@ async function saveEntry(book) {
     const catName = (cat && (state.cats[book] || []).indexOf(cat) !== -1) ? cat : '未分类';
     const entry = { id: newId(), ts: Date.now(), date: state.curDate, book: book, type: state.form[book].type, amount: Math.round(amt * 100) / 100, cat: catName, note: noteEl ? noteEl.value.trim() : '' };
     entrySaving = true;
+    entryStage('writing');
     state.entries.push(entry);
     let ok = false;
     try {
@@ -1978,6 +1989,7 @@ async function saveEntry(book) {
         showToast('保存失败', 'error');
     } finally {
         entrySaving = false;
+        entryStage(ok ? 'saved' : 'failed');
     }
     if (!ok) {
         // 异步等待期间可能有其他来源入账，只撤回本次提交，不误删末项。
@@ -2657,6 +2669,9 @@ function bind() {
     });
     $('lg-cal').addEventListener('click', (e) => { if (e.target === $('lg-cal')) closeCal(); });
     // 不在按下阶段提交；仅阻止鼠标默认抢焦点，保留 click/键盘的标准激活语义。
+    $('lg-dock').addEventListener('pointerdown', e => {
+        if (e.target.closest('[data-docksave]')) entryStage('down');
+    });
     $('lg-dock').addEventListener('mousedown', (e) => {
         if (e.target.closest('[data-docksave]')) e.preventDefault();
     });
